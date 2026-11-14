@@ -1,0 +1,29 @@
+# Local planning, reference, and agent notes (never commit)
+/dev docs/
+/reference/
+/dev-secrets/
+/AGENTS.md
+/TODO.md
+/SESSION.md
+
+# Dependencies
+node_modules/
+
+# Environment and secret files (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# Keys, certificates, and credential files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials.json
+*service-account*.json
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
