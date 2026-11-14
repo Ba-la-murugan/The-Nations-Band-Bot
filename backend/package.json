@@ -1,0 +1,18 @@
+{
+  "name": "nations-band-bot",
+  "version": "1.0.0",
+  "description": "BAND chat bot for The Nations CWL clan tracking and FWA base links",
+  "private": true,
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "dependencies": {
+    "dotenv": "18.0.10",
+    "ws": "8.23.0"
+  }
+}
