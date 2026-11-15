@@ -1,0 +1,295 @@
+// Reads, validates, and freezes bot configuration and startup content rules (SPECS S3, S13).
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const CHANNEL_ID_RE = /^C-[A-Za-z0-9]+$/;
+const DIGITS_RE = /^\d+$/;
+const D1_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const VALID_LOG_LEVELS = new Set(["DEBUG", "INFO", "WARN", "ERROR"]);
+const REQUIRED_TEXT_KEYS = ["help", "cwl", "clans", "guide", "bonus", "fwa"];
+const REQUIRED_TEMPLATE_KEYS = ["linksHeader", "thSingleFormat", "thListFormat", "invalidTh", "unknownCommand"];
+const COC_LINK_PREFIX = "https://link.clashofclans.com/";
+
+const FIXED = Object.freeze({
+  COC_API_BASE_URL: "https://cocproxy.royaleapi.dev/v1",
+  D1_API_BASE_URL: "https://api.cloudflare.com/client/v4",
+  HEARTBEAT_INTERVAL: 30000,
+  RECONNECT_BASE_DELAY: 2000,
+  RECONNECT_MAX_DELAY: 60000,
+  COOLDOWN_MS: 5000,
+  MAX_SENDS_PER_MIN: 10,
+  MIN_SEND_INTERVAL: 1500,
+});
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parsePositiveInt(raw, fieldName) {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!DIGITS_RE.test(str)) {
+    throw new Error(`Invalid ${fieldName}: must be a positive whole number.`);
+  }
+  const num = Number(str);
+  if (!Number.isSafeInteger(num) || num <= 0) {
+    throw new Error(`Invalid ${fieldName}: out of safe integer range.`);
+  }
+  return num;
+}
+
+function parseChannelIds(raw) {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) {
+    throw new Error("Missing required setting: CHANNEL_IDS.");
+  }
+  const items = str.split(",").map((part) => part.trim());
+  const seen = new Set();
+  const result = [];
+  for (const item of items) {
+    if (!CHANNEL_ID_RE.test(item)) {
+      throw new Error("Invalid CHANNEL_IDS: each ID must match C-<alphanumeric>.");
+    }
+    if (!seen.has(item)) {
+      seen.add(item);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
+function parseAdminUserNos(raw) {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) return [];
+  const items = str.split(",").map((part) => part.trim());
+  const seen = new Set();
+  const result = [];
+  for (const item of items) {
+    const num = parsePositiveInt(item, "ADMIN_USER_NOS");
+    if (!seen.has(num)) {
+      seen.add(num);
+      result.push(num);
+    }
+  }
+  return result;
+}
+
+function validateSecretString(raw, fieldName, required) {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) {
+    if (required) throw new Error(`Missing required setting: ${fieldName}.`);
+    return "";
+  }
+  if (CONTROL_CHARS_RE.test(str)) {
+    throw new Error(`Invalid ${fieldName}: must not contain control characters.`);
+  }
+  return str;
+}
+
+function validateIdSetting(raw, fieldName, required) {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) {
+    if (required) throw new Error(`Missing required setting: ${fieldName}.`);
+    return "";
+  }
+  if (!D1_ID_RE.test(str)) {
+    throw new Error(`Invalid ${fieldName}: unexpected identifier format.`);
+  }
+  return str;
+}
+
+function validateHttpsUrl(raw, fieldName, expectedProtocol = "https:") {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) return "";
+  if (CONTROL_CHARS_RE.test(str) || /\s/.test(str)) {
+    throw new Error(`Invalid ${fieldName}: must be a single URL with no spaces or control characters.`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch {
+    throw new Error(`Invalid ${fieldName}: malformed URL.`);
+  }
+  if (parsed.protocol !== expectedProtocol) {
+    throw new Error(`Invalid ${fieldName}: must use ${expectedProtocol}//.`);
+  }
+  return str;
+}
+
+function validateEnv(env = process.env, options = {}) {
+  const requirePhase2 = Boolean(options.requirePhase2);
+
+  const AUTH_TOKEN = validateSecretString(env.AUTH_TOKEN, "AUTH_TOKEN", true);
+  const BOT_USER_NO = parsePositiveInt(env.BOT_USER_NO, "BOT_USER_NO");
+  const CHANNEL_IDS = parseChannelIds(env.CHANNEL_IDS);
+  const ADMIN_USER_NOS = parseAdminUserNos(env.ADMIN_USER_NOS);
+
+  const rawAlertChannel = typeof env.ALERT_CHANNEL_ID === "string" ? env.ALERT_CHANNEL_ID.trim() : "";
+  let ALERT_CHANNEL_ID = "";
+  if (rawAlertChannel) {
+    if (!CHANNEL_ID_RE.test(rawAlertChannel)) {
+      throw new Error("Invalid ALERT_CHANNEL_ID: must match C-<alphanumeric>.");
+    }
+    if (!CHANNEL_IDS.includes(rawAlertChannel)) {
+      throw new Error("Invalid ALERT_CHANNEL_ID: must also be listed in CHANNEL_IDS.");
+    }
+    ALERT_CHANNEL_ID = rawAlertChannel;
+  }
+
+  const COC_API_TOKEN = validateSecretString(env.COC_API_TOKEN, "COC_API_TOKEN", requirePhase2);
+  const D1_ACCOUNT_ID = validateIdSetting(env.D1_ACCOUNT_ID, "D1_ACCOUNT_ID", requirePhase2);
+  const D1_DATABASE_ID = validateIdSetting(env.D1_DATABASE_ID, "D1_DATABASE_ID", requirePhase2);
+  const D1_API_TOKEN = validateSecretString(env.D1_API_TOKEN, "D1_API_TOKEN", requirePhase2);
+
+  const WEIGHT_LIST_URL = validateHttpsUrl(env.WEIGHT_LIST_URL, "WEIGHT_LIST_URL", "https:");
+  const WS_URL = validateHttpsUrl(env.WS_URL, "WS_URL", "wss:");
+
+  const rawPort = typeof env.PORT === "string" ? env.PORT.trim() : "";
+  let PORT = 3000;
+  if (rawPort) {
+    PORT = parsePositiveInt(rawPort, "PORT");
+    if (PORT > 65535) {
+      throw new Error("Invalid PORT: must be between 1 and 65535.");
+    }
+  }
+
+  const rawLogLevel = typeof env.LOG_LEVEL === "string" ? env.LOG_LEVEL.trim() : "";
+  const LOG_LEVEL = rawLogLevel ? rawLogLevel.toUpperCase() : "INFO";
+  if (!VALID_LOG_LEVELS.has(LOG_LEVEL)) {
+    throw new Error("Invalid LOG_LEVEL: must be DEBUG, INFO, WARN, or ERROR.");
+  }
+
+  return Object.freeze({
+    ...FIXED,
+    AUTH_TOKEN,
+    BOT_USER_NO,
+    CHANNEL_IDS: Object.freeze(CHANNEL_IDS),
+    ADMIN_USER_NOS: Object.freeze(ADMIN_USER_NOS),
+    ALERT_CHANNEL_ID,
+    COC_API_TOKEN,
+    D1_ACCOUNT_ID,
+    D1_DATABASE_ID,
+    D1_API_TOKEN,
+    WEIGHT_LIST_URL,
+    WS_URL,
+    PORT,
+    LOG_LEVEL,
+  });
+}
+
+function isValidTextValue(value) {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value) && value.length > 0) {
+    return value.every((line) => typeof line === "string") && value.join("\n").trim().length > 0;
+  }
+  return false;
+}
+
+function validateCommandsConfig(data) {
+  if (!isPlainObject(data)) {
+    throw new Error("Invalid commands.json: root must be a JSON object.");
+  }
+
+  if (!isPlainObject(data.responses)) {
+    throw new Error("Invalid commands.json: missing responses object.");
+  }
+  for (const key of REQUIRED_TEXT_KEYS) {
+    if (!isValidTextValue(data.responses[key])) {
+      throw new Error(`Invalid commands.json: missing or empty responses.${key}.`);
+    }
+  }
+  for (const key of REQUIRED_TEMPLATE_KEYS) {
+    if (typeof data.responses[key] !== "string" || data.responses[key].trim().length === 0) {
+      throw new Error(`Invalid commands.json: missing or empty responses.${key}.`);
+    }
+  }
+
+  if (!isPlainObject(data.baseLinks)) {
+    throw new Error("Invalid commands.json: missing baseLinks object.");
+  }
+  for (const [levelKey, link] of Object.entries(data.baseLinks)) {
+    if (!DIGITS_RE.test(levelKey)) {
+      throw new Error(`Invalid commands.json: baseLinks key "${levelKey}" must be a whole number.`);
+    }
+    const level = Number(levelKey);
+    if (!Number.isSafeInteger(level) || level < 8 || level > 30) {
+      throw new Error(`Invalid commands.json: baseLinks level ${levelKey} must be between 8 and 30.`);
+    }
+    if (
+      typeof link !== "string" ||
+      !link.startsWith(COC_LINK_PREFIX) ||
+      /\s/.test(link) ||
+      CONTROL_CHARS_RE.test(link) ||
+      link.length > 300
+    ) {
+      throw new Error(`Invalid commands.json: baseLinks.${levelKey} must be a valid Clash of Clans link.`);
+    }
+  }
+
+  if (!isPlainObject(data.leagueSpots)) {
+    throw new Error("Invalid commands.json: missing leagueSpots object.");
+  }
+  if (!Object.prototype.hasOwnProperty.call(data.leagueSpots, "default")) {
+    throw new Error("Invalid commands.json: leagueSpots.default is required.");
+  }
+  for (const [league, spots] of Object.entries(data.leagueSpots)) {
+    if (typeof spots !== "number" || !Number.isInteger(spots) || spots < 1 || spots > 50) {
+      throw new Error(`Invalid commands.json: leagueSpots["${league}"] must be an integer from 1 to 50.`);
+    }
+  }
+
+  return data;
+}
+
+function loadCommandsFile(commandsPath = path.resolve(__dirname, "../content/commands.json")) {
+  let raw;
+  try {
+    raw = fs.readFileSync(commandsPath, "utf8");
+  } catch (err) {
+    throw new Error(`Cannot read commands.json: ${err.code || err.message}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Invalid commands.json: malformed JSON.");
+  }
+  return validateCommandsConfig(parsed);
+}
+
+function loadConfig(options = {}) {
+  const dotenv = options.dotenv || require("dotenv");
+  const envPath = options.envPath || path.resolve(__dirname, "../.env");
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath, quiet: true });
+  }
+  const config = validateEnv(options.env || process.env, options);
+  const commands = options.commandsData
+    ? validateCommandsConfig(options.commandsData)
+    : options.skipCommandsFile
+      ? null
+      : loadCommandsFile(options.commandsPath);
+
+  return { config, commands };
+}
+
+function getSecretValues(config) {
+  return [
+    config.AUTH_TOKEN,
+    config.COC_API_TOKEN,
+    config.D1_ACCOUNT_ID,
+    config.D1_DATABASE_ID,
+    config.D1_API_TOKEN,
+    config.WEIGHT_LIST_URL,
+  ].filter(Boolean);
+}
+
+module.exports = {
+  FIXED,
+  validateEnv,
+  validateCommandsConfig,
+  loadCommandsFile,
+  loadConfig,
+  getSecretValues,
+};
