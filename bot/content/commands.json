@@ -1,0 +1,65 @@
+{
+  "baseLinks": {
+    "18": "https://link.clashofclans.com/en?action=OpenLayout&id=TH18%3AWB%3AAAAAAgAAAAMIFXlpMp2DcHS1uqUMNgA4",
+    "17": "https://link.clashofclans.com/en?action=OpenLayout&id=TH17%3AWB%3AAAAAMwAAAAJvKqSJR0K6j5vKXNzKC0Eo",
+    "16": "https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3AWB%3AAAAAWQAAAAHYhYD8UAx4YzwvwSR5_kYp",
+    "15": "https://link.clashofclans.com/en?action=OpenLayout&id=TH15%3AWB%3AAAAAVAAAAAHixZ2x1n8Q5kcjKac5Ta3R",
+    "14": "https://link.clashofclans.com/en?action=OpenLayout&id=TH14%3AWB%3AAAAAPQAAAAJQFTvvhxVFhpHEctRKa2RJ",
+    "13": "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3AWB%3AAAAANQAAAAJg3K_0TUhkZz6SfZeONbRt",
+    "12": "https://link.clashofclans.com/en?action=OpenLayout&id=TH12%3AWB%3AAAAAAAAAAAMJ-9kz6ATWMmoYhsM5X4Zo",
+    "11": "https://link.clashofclans.com/en?action=OpenLayout&id=TH11%3AWB%3AAAAAJQAAAAKdWWT-kVMWijtjXI3Ieeeu",
+    "10": "https://link.clashofclans.com/en?action=OpenLayout&id=TH10%3AWB%3AAAAASwAAAAHxz3UQ1NJeeTS0DGN61GmR",
+    "9": "https://link.clashofclans.com/en?action=OpenLayout&id=TH9%3AWB%3AAAAANQAAAAJg3suFcORqtzL2m38RiJuD",
+    "8": "https://link.clashofclans.com/en?action=OpenLayout&id=TH8%3AWB%3AAAAAKgAAAAKANkTLQf__hePWp7JBwmVc"
+  },
+  "leagueSpots": {
+    "Master League I": 15,
+    "Master League II": 30,
+    "Master League III": 30,
+    "default": 30
+  },
+  "responses": {
+    "help": [
+      "Available Commands (use ! or ;):",
+      "",
+      "  !ping       Check if bot is alive",
+      "  !cwlclans   Live CWL clan list and open spots",
+      "  !cwl        The Nations CWL rules and info",
+      "  !clans      The Nations clans overview",
+      "  !guide      Member guide",
+      "  !bonus      CWL bonus rules",
+      "  !fwa        FWA basics",
+      "  !links      All FWA base links (also !base, !bases)",
+      "  !th<level>  FWA base link for a TH level (e.g. !th15, !th 15)",
+      "  !help       Show this list"
+    ],
+    "cwl": [
+      "The Nations CWL Rules:",
+      "- Use !cwlclans to see open CWL clans and spots.",
+      "- Master 1 clans fill to 15 (excluding leaders and filler accounts); Master 2 & 3 fill to 30.",
+      "- Follow pinned clan instructions after starting CWL."
+    ],
+    "clans": [
+      "The Nations Clans:",
+      "Use !cwlclans during CWL season to view active CWL clans and links."
+    ],
+    "guide": [
+      "The Nations Guide:",
+      "Keep your FWA base active for FWA wars. Use !links or !th<level> to copy an approved base layout."
+    ],
+    "bonus": [
+      "CWL Bonus Rules:",
+      "CWL bonus medals are awarded by clan leadership according to alliance rules."
+    ],
+    "fwa": [
+      "FWA Basics:",
+      "Farm War Alliance (FWA) coordinates sync wars with approved easy-to-clear FWA base designs. Use !links to get your Town Hall layout."
+    ],
+    "linksHeader": "Below are links to FWA approved bases for all TH levels. If you use these designs, please double-check the placement of Spell Towers, X-Bows, Inferno Towers, Firespitters, and Skeleton Traps to ensure accuracy ✅",
+    "thSingleFormat": "♻️TH{level} FWA Base👉Copy Layout Link: {link}",
+    "thListFormat": "♻️TH{level}👉Copy Layout Link:",
+    "invalidTh": "Invalid TH level. Available Town Halls: {range}.\n\nExample: !th15",
+    "unknownCommand": "Unknown command: {cmd}\n\nType !help to see available commands.",
+    "unavailableCommand": "Unavailable command. Use !help for list of commands."
+  }
+}
