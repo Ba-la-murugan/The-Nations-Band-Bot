@@ -1,0 +1,172 @@
+# Commands Reference
+
+The bot listens to incoming chat messages on every configured BAND channel and responds to recognized commands.
+
+## How command recognition works
+
+A message is treated as a command when **all** of the following are true:
+
+1. It starts with `!` or `;` followed immediately by an ASCII letter (`A–Z` or `a–z`).
+2. The sender is **not** the bot account itself (`BOT_USER_NO`) and the message ID (`msgTid`) is not an echo of a reply the bot just sent.
+3. The raw WebSocket frame is `<= 65,536` bytes (`64 KB`) and the message text is `<= 10,000` characters.
+
+Rules:
+- `;` is treated identically to `!` (`;help` works the same as `!help`).
+- Command names are case-insensitive (`!PING`, `!Help`, `;Links`).
+- The first whitespace-delimited word is the command; everything after the whitespace is passed as arguments.
+- For Town Hall links (`!th<level>`) and Master 1 Town Hall overrides (`!cwlth<level>`), the number may be attached directly (`!th15`) or separated by spaces (`!th 15`).
+
+### Messages the bot ignores silently
+
+| Example input | Why it is ignored |
+|---|---|
+| `hello everyone` | Does not start with `!` or `;` |
+| `;)` | Second character is `)`, not a letter |
+| `!!!` | Second character is `!`, not a letter |
+| `! help` | Space immediately after `!` |
+| `!` or `;` | No command name |
+
+### Unknown vs unavailable commands
+
+- **Unknown command (any user):** If the message starts with `!` or `;` followed by a letter, but does not match any command or alias (for example `!xyz`), the bot replies:
+  ```text
+  Unknown command: !xyz
+
+  Type !help to see available commands.
+  ```
+- **Admin command sent by a non-admin:** Checked strictly against `ADMIN_USER_NOS` (the numeric BAND user ID from the incoming frame, never a display name). If the sender is not an admin (or if the user number check fails), the bot logs a warning and replies:
+  ```text
+  Unavailable command. Use !help for list of commands.
+  ```
+  Nothing else is sent and no state is changed.
+
+## Rate limits and cooldowns
+
+To protect the bot account from BAND spam blocks and keep chats readable, `bot/src/ws/connection.js` enforces three limits:
+
+| Limit | Value | Scope |
+|---|---|---|
+| Per-user per-command cooldown | `5,000 ms` (5 seconds) | Same `userNo` + same command drops repeats silently (logged at `DEBUG`) |
+| Per-channel send cap | `10` replies per rolling `60` seconds | Excess replies in that channel are dropped (logged at `DEBUG`) |
+| Minimum spacing between sends | `1,500 ms` (1.5 seconds) | Outgoing replies are queued and drained at least 1.5s apart |
+
+---
+
+## Public commands
+
+Anyone in a configured BAND channel can use these commands.
+
+| Command | Aliases | What it does | Status |
+|---|---|---|---|
+| `!ping` | — | Checks whether the bot is alive | Active |
+| `!help` | — | Lists all public commands (never lists admin commands) | Active |
+| `!cwl` | — | Shows The Nations CWL rules and info | Active |
+| `!clans` | — | Shows The Nations clans overview | Active |
+| `!guide` | — | Shows the member guide | Active |
+| `!bonus` | — | Shows CWL bonus rules | Active |
+| `!fwa` | — | Shows FWA basics | Active |
+| `!links` | `!base`, `!bases` | Shows all saved FWA base links sorted highest Town Hall first | Active |
+| `!th<level>` / `!th <level>` | — | Shows the FWA base link for one Town Hall level | Active |
+| `!cwlclans` | — | Shows the live CWL clan list, open spots, and states | Stubbed (`cwlclans is not set up yet.`) |
+
+### Examples of public replies
+
+#### `!ping`
+```text
+Pong! Bot is alive 🟢
+```
+
+#### `!help`
+```text
+Available Commands (use ! or ;):
+
+  !ping       Check if bot is alive
+  !cwlclans   Live CWL clan list and open spots
+  !cwl        The Nations CWL rules and info
+  !clans      The Nations clans overview
+  !guide      Member guide
+  !bonus      CWL bonus rules
+  !fwa        FWA basics
+  !links      All FWA base links (also !base, !bases)
+  !th<level>  FWA base link for a TH level (e.g. !th15, !th 15)
+  !help       Show this list
+```
+
+#### `!th15` or `;th 15`
+```text
+♻️TH15 FWA Base👉Copy Layout Link: https://link.clashofclans.com/en?action=OpenLayout&id=TH15%3AWB%3AAAAAVAAAAAHixZ2x1n8Q5kcjKac5Ta3R
+```
+
+If the Town Hall number is missing (`!th`), non-numeric (`!th abc`), or has no saved link (`!th99`), the bot replies with the available range from `commands.json`:
+```text
+Invalid TH level. Available Town Halls: TH8 to TH18.
+
+Example: !th15
+```
+
+#### `!links` (or `!base`, `!bases`)
+Returns the header from `bot/content/commands.json` (`responses.linksHeader`), a blank line, and every configured Town Hall level sorted from highest (`TH18`) down to lowest (`TH8`), with each level label followed by its `https://link.clashofclans.com/...` URL.
+
+---
+
+## Admin commands
+
+Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
+
+| Command | Syntax | What it does | Status |
+|---|---|---|---|
+| `!admin` | `!admin` | Lists all admin commands and their descriptions | Active |
+| `!status` | `!status` | Shows per-channel connection state, uptime, last login failure, database status, and game data age (in IST) | Active |
+| `!addclan` | `!addclan <clan> [...]` | Adds CWL clans by tag or Clash link | Stubbed (`addclan is not set up yet.`) |
+| `!removeclan` | `!removeclan <clan> [...]` | Removes CWL clans by list number or tag | Stubbed (`removeclan is not set up yet.`) |
+| `!cwlstarted` | `!cwlstarted <clan> [...]` | Marks clan(s) as CWL started for the current CWL month | Stubbed (`cwlstarted is not set up yet.`) |
+| `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Stubbed (`cwlnotstarted is not set up yet.`) |
+| `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Stubbed (`cwlth is not set up yet.`) |
+| `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Stubbed (`settext is not set up yet.`) |
+| `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Stubbed (`setlink is not set up yet.`) |
+| `!checkweight` | `!checkweight` | Checks Master 1 counted members against the war weight list | Stubbed (`checkweight is not set up yet.`) |
+
+### Examples of active admin replies
+
+#### `!admin`
+```text
+Admin commands:
+  !admin - List admin commands
+  !status - Show bot health and connections
+  !addclan - Add CWL clans to the list
+  !removeclan - Remove CWL clans from the list
+  !cwlstarted - Mark clan(s) as CWL started
+  !cwlnotstarted - Mark clan(s) as CWL not started
+  !cwlth<level> - Set Master 1 Town Hall level
+  !settext - Update a bot text
+  !setlink - Add or update a base link
+  !checkweight - Check Master 1 war weight list
+```
+
+#### `!status`
+All timestamps in `!status` use `YYYY-MM-DD HH:MM:SS IST` (UTC+05:30). Before database and game data modules are wired, those two lines report `not set up`:
+```text
+Chat C-ExampleChat01: connected (since 2026-12-02 10:15:00 IST)
+Uptime: 1h 23m 45s
+Last login failure: none
+Database: not set up
+Game data: not set up
+```
+
+Possible per-chat states reported by `!status`:
+- `connected` — WebSocket is open and authenticated with a session ID (`sid`).
+- `reconnecting` — Socket is closed/connecting and backoff reconnect is scheduled.
+- `needs a new token` — BAND refused login (no `sid` in `10100` reply, or 3 consecutive fast disconnects `< 15s`).
+
+---
+
+## League spot capacities (`commands.json`)
+
+While live CWL tracking commands are wired in a later phase, `bot/content/commands.json` already defines and validates the league spot table (`leagueSpots`) at startup:
+
+| League name | Spots |
+|---|---|
+| `Master League I` | `15` |
+| `Master League II` | `30` |
+| `Master League III` | `30` |
+| `default` (any other league) | `30` |
