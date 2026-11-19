@@ -26,14 +26,15 @@ npm --prefix bot test
 | `health.test.js` | 5 | IST timestamp and duration formatters, `/live`, `/`, `405`, `404`, `/health` 10-minute thresholds, `!status`, `createApp` HTTP startup |
 | `logger.test.js` | 3 | Raw, URL-encoded, JSON-escaped secret redaction, `Bearer`/`sid`/`authTokenValue` masking, newline/control-char stripping, `LOG_LEVEL` filtering |
 | `router.test.js` | 7 | `bot/content/commands.json` startup validation, `!`/`;` command recognition, ignored inputs, public replies, `!links`/`!th` sorting and errors, unknown commands, non-admin refusal on every admin command |
+| `store.test.js` | 5 | D1 schema initialization, clan CRUD + `clan_state` cascade, lock/alert idempotency, text/setting overrides, audit log without text bodies, parameterized REST requests, outages/timeouts/recovery, secret non-leakage |
 | `ws.test.js` | 11 | Frame decoding (keepalives, `10100` auth, `93001` & legacy `29001` chats, `>64 KB` / `>10,000` char guards, log sanitization), encoders, browser headers, refused login + 3-fast-fail lockout, cooldown/cap/spacing/echo, async error isolation |
 
 ### Expected passing output
 
 ```text
-ℹ tests 29
+ℹ tests 34
 ℹ suites 0
-ℹ pass 29
+ℹ pass 34
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

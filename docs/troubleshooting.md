@@ -55,6 +55,19 @@ Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
 
 ---
 
+## Database errors (`bot/src/store.js` / `bot/src/index.js`)
+
+| Log message | Cause | Fix |
+|---|---|---|
+| `Database unavailable at startup; continuing with commands.json defaults.` | D1 was unreachable or rejected credentials during boot; bot stays online with default texts | Check `D1_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_API_TOKEN`, and Cloudflare status |
+| `Database request timed out.` | Cloudflare D1 REST call exceeded the `10s` timeout | Transient network latency; if persistent > 10m, `/health` reports `503` |
+| `Database request failed due to a network error.` | DNS/TLS/connectivity failure reaching `api.cloudflare.com` | Check Render outbound network or Cloudflare status |
+| `Database request failed with HTTP <status>.` | Cloudflare returned non-2xx (`401`/`403` bad token, `404` wrong account/DB ID, `5xx` outage) | Verify `D1_ACCOUNT_ID`, `D1_DATABASE_ID`, and `D1_API_TOKEN` (`D1:Edit` scope) |
+| `Database returned malformed JSON.` / `Database returned unexpected row format.` | Unexpected upstream payload from proxy/API | Retry; inspect Cloudflare API status if repeated |
+| `Database query rejected (code: <code>).` / `Database statement failed.` | SQLite/D1 returned `success: false` (e.g. constraint or permission issue) | Verify the token has `D1:Edit` permission on the dedicated account |
+
+---
+
 ## Token script errors (`dev-secrets/fetch-secrets.js`)
 
 | Error message | Cause | Fix |

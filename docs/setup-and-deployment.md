@@ -32,9 +32,9 @@ npm test
 Expected output at the end of `npm test`:
 
 ```text
-ℹ tests 29
+ℹ tests 34
 ℹ suites 0
-ℹ pass 29
+ℹ pass 34
 ℹ fail 0
 ```
 
