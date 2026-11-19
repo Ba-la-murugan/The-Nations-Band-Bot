@@ -8,6 +8,7 @@ const { createTexts } = require("./texts");
 const { createRouter } = require("./router");
 const { createConnection } = require("./ws/connection");
 const { createHealth } = require("./health");
+const { createStore } = require("./store");
 
 function createApp(deps = {}) {
   const logger = deps.logger || defaultLogger;
@@ -19,6 +20,7 @@ function createApp(deps = {}) {
 
   const permissions = createPermissions(config.ADMIN_USER_NOS);
   const texts = createTexts(commands);
+  const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
   const connection = (deps.createConnection || createConnection)({
     config,
     logger,
@@ -32,7 +34,7 @@ function createApp(deps = {}) {
     getChannelStates: connection.getChannelStates,
     getLastLoginFailure: connection.getLastLoginFailure,
     getLastIncomingAt: connection.getLastIncomingAt,
-    getDatabaseState: deps.getDatabaseState,
+    getDatabaseState: deps.getDatabaseState || store.getDatabaseState,
     getGameDataOldestAt: deps.getGameDataOldestAt,
   });
 
@@ -52,6 +54,23 @@ function createApp(deps = {}) {
 
   const server = (deps.createServer || http.createServer)(health.handleHttpRequest);
 
+  async function syncStoreFromStartup() {
+    if (!store.isConfigured()) return;
+    try {
+      await store.initSchema();
+      const savedTexts = await store.listTexts();
+      for (const entry of savedTexts) {
+        if (entry && typeof entry.name === "string" && typeof entry.value === "string") {
+          texts.setOverride(entry.name, entry.value);
+        }
+      }
+      logger.info(`Database ready (${savedTexts.length} saved text/link override(s) loaded).`);
+    } catch {
+      // Unreachable database must not stop the bot; commands fall back to commands.json (FR-23).
+      logger.warn("Database unavailable at startup; continuing with commands.json defaults.");
+    }
+  }
+
   function start() {
     return new Promise((resolve, reject) => {
       server.once("error", reject);
@@ -66,7 +85,7 @@ function createApp(deps = {}) {
         } else {
           logger.warn("WS_URL is not configured; skipping BAND WebSocket connection.");
         }
-        resolve({ port: boundPort });
+        syncStoreFromStartup().finally(() => resolve({ port: boundPort }));
       });
     });
   }
@@ -88,6 +107,7 @@ function createApp(deps = {}) {
     logger,
     permissions,
     texts,
+    store,
     connection,
     health,
     router,
