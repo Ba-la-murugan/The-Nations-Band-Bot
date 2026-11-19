@@ -22,6 +22,7 @@ npm --prefix bot test
 
 | File | Tests | What it verifies |
 |---|---|---|
+| `clash.test.js` | 4 | Tag normalization, fixed proxy URL + `Bearer` key, minimal field extraction, `404`/`notInWar` handling, `10s` timeout, bad shape/HTTP/JSON rejection, token non-leakage |
 | `config.test.js` | 3 | `validateEnv` required/optional rules, Phase 2 gates, `ALERT_CHANNEL_ID` subset rule, `validateCommandsConfig` |
 | `health.test.js` | 5 | IST timestamp and duration formatters, `/live`, `/`, `405`, `404`, `/health` 10-minute thresholds, `!status`, `createApp` HTTP startup |
 | `logger.test.js` | 3 | Raw, URL-encoded, JSON-escaped secret redaction, `Bearer`/`sid`/`authTokenValue` masking, newline/control-char stripping, `LOG_LEVEL` filtering |
@@ -32,9 +33,9 @@ npm --prefix bot test
 ### Expected passing output
 
 ```text
-ℹ tests 34
+ℹ tests 38
 ℹ suites 0
-ℹ pass 34
+ℹ pass 38
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

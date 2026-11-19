@@ -68,6 +68,17 @@ Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
 
 ---
 
+## Game data errors (`bot/src/clash.js`)
+
+| Log message | Cause | Fix |
+|---|---|---|
+| `Clash API clan request timed out.` / `Clash API cwl_group request timed out.` | RoyaleAPI proxy or Clash API took longer than `10s` | Transient upstream latency; background timer keeps older cached data |
+| `Clash API clan request failed due to a network error.` | DNS/TLS/connectivity failure reaching `cocproxy.royaleapi.dev` | Check outbound network connectivity and RoyaleAPI proxy availability |
+| `Clash API clan failed with HTTP <status>.` | Non-200/404 status (`403` bad/IP-mismatched `COC_API_TOKEN`, `429` rate limit, `5xx` maintenance) | Verify `COC_API_TOKEN` is allowlisted for the RoyaleAPI proxy IP (`45.79.218.79`) |
+| `Clash API clan returned malformed JSON.` / `Clash API clan response failed shape validation.` | Unexpected or incomplete upstream API payload | Treated as a failed read; older cached data stays intact |
+
+---
+
 ## Token script errors (`dev-secrets/fetch-secrets.js`)
 
 | Error message | Cause | Fix |
