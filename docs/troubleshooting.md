@@ -1,0 +1,66 @@
+# Troubleshooting and Log Errors
+
+All bot logs are single-line entries written to `stdout` (`DEBUG`, `INFO`) or `stderr` (`WARN`, `ERROR`). Secrets and control characters are redacted automatically.
+
+---
+
+## Startup errors (`bot/src/config.js` / `bot/src/index.js`)
+
+When any of these appear, the process exits with code `1`.
+
+| Log message | Cause | Fix |
+|---|---|---|
+| `Startup failed: Missing required setting: AUTH_TOKEN.` | `AUTH_TOKEN` is empty or unset | Run `node dev-secrets/fetch-secrets.js` or set `AUTH_TOKEN` in Render env |
+| `Startup failed: Invalid BOT_USER_NO: must be a positive whole number.` | `BOT_USER_NO` is missing, `0`, negative, or non-numeric | Set `BOT_USER_NO` to the bot account's numeric BAND user ID |
+| `Startup failed: Missing required setting: CHANNEL_IDS.` | `CHANNEL_IDS` is empty | Add one or more `C-...` channel IDs separated by commas |
+| `Startup failed: Invalid CHANNEL_IDS: each ID must match C-<alphanumeric>.` | An entry in `CHANNEL_IDS` does not start with `C-` or contains invalid chars/spaces | Check each ID format (`C-...`) |
+| `Startup failed: Invalid ADMIN_USER_NOS: must be a positive whole number.` | An entry in `ADMIN_USER_NOS` is not a positive integer | Use comma-separated numeric BAND user IDs, or leave `ADMIN_USER_NOS` empty |
+| `Startup failed: Invalid ALERT_CHANNEL_ID: must match C-<alphanumeric>.` | `ALERT_CHANNEL_ID` is malformed | Use a valid `C-...` channel ID or leave empty |
+| `Startup failed: Invalid ALERT_CHANNEL_ID: must also be listed in CHANNEL_IDS.` | `ALERT_CHANNEL_ID` is not in `CHANNEL_IDS` | Add that channel ID to `CHANNEL_IDS` or clear `ALERT_CHANNEL_ID` |
+| `Startup failed: Invalid WEIGHT_LIST_URL: must use https://.` (or `WS_URL: must use wss://.`) | Wrong URL scheme, spaces, or malformed URL | Use a valid `https://...` URL for `WEIGHT_LIST_URL` and `wss://...` for `WS_URL` |
+| `Startup failed: Invalid PORT: must be between 1 and 65535.` | `PORT` is out of range or non-numeric | Set a valid port (`1–65535`) or omit `PORT` |
+| `Startup failed: Invalid LOG_LEVEL: must be DEBUG, INFO, WARN, or ERROR.` | Unknown `LOG_LEVEL` value | Set `LOG_LEVEL` to `DEBUG`, `INFO`, `WARN`, or `ERROR` |
+| `Startup failed: Cannot read commands.json: ...` or `Invalid commands.json: ...` | `bot/content/commands.json` is missing, invalid JSON, missing required keys, has a non-Clash `baseLinks` URL, or has `leagueSpots` outside `1–50` | Fix `bot/content/commands.json` and run `npm test` to validate |
+| `HTTP server failed to start: ...` | `PORT` is already in use or cannot bind | Stop the conflicting process or change `PORT` locally |
+
+---
+
+## WebSocket and login errors (`bot/src/ws/connection.js`)
+
+| Log message | Cause | Fix |
+|---|---|---|
+| `WS_URL is not configured; skipping BAND WebSocket connection.` | `WS_URL` is empty | Capture the `wss://...` endpoint with `dev-secrets/fetch-secrets.js` and set `WS_URL` |
+| `Auth reply for channel <id> carried no sid — check AUTH_TOKEN and BOT_USER_NO in the env` | BAND rejected the `cmd 100` login (expired token or wrong `BOT_USER_NO`) | Run `dev-secrets/fetch-secrets.js` to capture a fresh `AUTH_TOKEN` and verify `BOT_USER_NO`, then update Render env and redeploy |
+| `Channel <id> handshake keeps failing — capture a fresh AUTH_TOKEN and check BOT_USER_NO` | 3 consecutive connections closed within 15 seconds; channel enters `re-auth-needed` and `/health` returns `503` | Capture a fresh `AUTH_TOKEN`, verify `BOT_USER_NO` and `WS_URL`, update env, and restart the bot |
+| `Channel <id> failed to connect, retrying...` / `Channel <id> disconnected, retrying...` | Transient network drop or BAND closed a socket | Normal if followed by `Channel <id> connected`; if it persists > 10m, `/health` triggers `503` |
+| `WebSocket error for channel <id>: ...` | Network/TLS/socket error on that channel | Check `WS_URL`, internet connectivity, and whether BAND is reachable |
+| `Cannot send to <id> — channel WebSocket not connected` | Reply attempted while socket was closed | Wait for reconnect; check `!status` |
+| `Cannot send to <id> — handshake has not returned a session yet` | Reply attempted before `cmd 10100` `sid` arrived | Wait for `Channel <id> connected` |
+| `[CHAT] ignored channel mismatch on <id>` | Frame arrived claiming a different `channelId` than the socket's channel | Safe guard; no action needed unless persistent |
+| `Error handling chat message for <id>: ...` | Unhandled exception inside a command handler | Inspect the error text and add a regression test for the failing input |
+
+---
+
+## Rate-limit and frame-guard logs (`DEBUG` level)
+
+Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
+
+| Log message | Cause |
+|---|---|
+| `[COOLDOWN] dropped <cmd> for user <userNo>` | Same user repeated the same command within 5 seconds |
+| `[RATELIMIT] channel <id> over cap — dropped a reply` | Channel hit 10 outgoing bot replies in the last 60 seconds |
+| `[RAW] oversized frame ignored` | Incoming WebSocket frame exceeded 64 KB |
+| `[CHAT] ignored malformed frame for cmd:<cmd>` | Chat frame exceeded 10,000 chars, lacked valid `uno`/`msg`/`channelId`, etc. |
+| `[OTHER] cmd:<cmd>` | Unrecognized non-chat BAND control frame (safely ignored) |
+
+---
+
+## Token script errors (`dev-secrets/fetch-secrets.js`)
+
+| Error message | Cause | Fix |
+|---|---|---|
+| `Missing dependency: install puppeteer-core inside dev-secrets/ first...` | `puppeteer-core` is not installed in `dev-secrets/` | Run `npm --prefix dev-secrets install puppeteer-core@25.17.0` |
+| `Brave was not found. Set BRAVE_PATH to the full path of brave.exe.` | Brave executable path in `dev-secrets/config.json` (or default path) does not exist | Copy Executable Path from `brave://version` into `dev-secrets/config.json` |
+| `The configured userDataDir does not exist...` | `userDataDir` in `dev-secrets/config.json` is wrong | Check Profile Path at `brave://version` and use its parent `User Data` folder |
+| `Please close all Brave windows and try again.` | Brave is still open and holding the profile lock | Close all Brave windows completely (including background tray processes) and re-run |
+| `No BAND authentication handshake was detected within 60 seconds...` | Profile is not logged into BAND or no chat opened within 60s | Log into the bot account in that Brave profile, click into a chat when Brave opens, and retry |
