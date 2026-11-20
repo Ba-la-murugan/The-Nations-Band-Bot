@@ -9,6 +9,8 @@ const { createRouter } = require("./router");
 const { createConnection } = require("./ws/connection");
 const { createHealth } = require("./health");
 const { createStore } = require("./store");
+const { createClashClient } = require("./clash");
+const { createClansHandler } = require("./cwl/clans");
 
 function createApp(deps = {}) {
   const logger = deps.logger || defaultLogger;
@@ -21,6 +23,9 @@ function createApp(deps = {}) {
   const permissions = createPermissions(config.ADMIN_USER_NOS);
   const texts = createTexts(commands);
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
+  const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
+  const clansHandler =
+    deps.clansHandler || createClansHandler({ store, clash, logger });
   const connection = (deps.createConnection || createConnection)({
     config,
     logger,
@@ -46,6 +51,8 @@ function createApp(deps = {}) {
     hasSentMsgTid: connection.hasSentMsgTid,
     handlers: {
       status: async () => health.formatStatusText(),
+      addclan: clansHandler.handleAddClan,
+      removeclan: clansHandler.handleRemoveClan,
       ...(deps.handlers || {}),
     },
   });
@@ -108,6 +115,7 @@ function createApp(deps = {}) {
     permissions,
     texts,
     store,
+    clash,
     connection,
     health,
     router,
