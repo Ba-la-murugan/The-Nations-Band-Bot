@@ -1,0 +1,259 @@
+// CWL clan list commands: !addclan and !removeclan (SPECS S4, FR-07, FR-08, SECURITY T6).
+
+const { normalizeTag, ClashApiError } = require("../clash");
+const { StoreUnavailableError } = require("../store");
+
+const MAX_CLANS = 20;
+const MAX_TOKENS_PER_CMD = 20;
+const DIGITS_RE = /^\d+$/;
+const CONTROL_CHARS_RE = /[\r\n\u0000-\u001f\u007f]/g;
+
+const LEAGUE_ORDER = Object.freeze({
+  "Master League I": 1,
+  "Master League II": 2,
+  "Master League III": 3,
+});
+
+function sanitizeDisplayName(name) {
+  if (typeof name !== "string") return "";
+  return name.replace(CONTROL_CHARS_RE, " ").trim().slice(0, 40);
+}
+
+// Extracts a clan tag from either a raw tag (#2PYLQGRJ / 2pylqgrj) or a Clash link
+// (?tag=...). Never fetches or opens user-supplied URLs (SECURITY T6).
+function extractTagInput(rawToken) {
+  if (typeof rawToken !== "string") return null;
+  const token = rawToken.trim();
+  if (!token || token.length > 512) return null;
+
+  if (token.includes("://") || token.includes("?")) {
+    let parsed;
+    try {
+      parsed = new URL(token);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    const rawTag = parsed.searchParams.get("tag");
+    return rawTag ? normalizeTag(rawTag) : null;
+  }
+
+  if (token.toLowerCase().startsWith("tag=")) {
+    return normalizeTag(token.slice(4));
+  }
+
+  return normalizeTag(token);
+}
+
+function getLeagueRank(warLeague) {
+  return Object.prototype.hasOwnProperty.call(LEAGUE_ORDER, warLeague)
+    ? LEAGUE_ORDER[warLeague]
+    : 4;
+}
+
+function sortClansForDisplay(clans, getLeagueForTag = () => "") {
+  return clans.slice().sort((a, b) => {
+    const rankA = getLeagueRank(getLeagueForTag(a.tag));
+    const rankB = getLeagueRank(getLeagueForTag(b.tag));
+    if (rankA !== rankB) return rankA - rankB;
+    if (a.addedAt !== b.addedAt) return a.addedAt - b.addedAt;
+    return a.tag.localeCompare(b.tag);
+  });
+}
+
+function tokenizeArgs(argsText) {
+  if (typeof argsText !== "string") return [];
+  const trimmed = argsText.trim();
+  if (!trimmed) return [];
+  return trimmed.split(/\s+/);
+}
+
+function createClansHandler(deps = {}) {
+  const store = deps.store;
+  const clash = deps.clash;
+  const logger = deps.logger || require("../logger");
+  const getLeagueForTag = deps.getLeagueForTag || (() => "");
+
+  const ADD_USAGE = [
+    "Usage: !addclan <tag or link> [<tag or link> ...]",
+    "Example: !addclan #2PYLQGRJ",
+  ].join("\n");
+
+  const REMOVE_USAGE = [
+    "Usage: !removeclan <number or tag> [<number or tag> ...]",
+    "Example: !removeclan 2 3",
+  ].join("\n");
+
+  async function handleAddClan({ argsText, userNo }) {
+    const tokens = tokenizeArgs(argsText);
+    if (tokens.length === 0) return ADD_USAGE;
+    if (tokens.length > MAX_TOKENS_PER_CMD) {
+      return `Cannot add more than ${MAX_TOKENS_PER_CMD} clans at once. Nothing was saved.`;
+    }
+
+    // Validate every tag before touching Clash API or the database (SPECS S4).
+    const parsedTags = [];
+    for (const token of tokens) {
+      const tag = extractTagInput(token);
+      if (!tag) {
+        return ADD_USAGE;
+      }
+      parsedTags.push(tag);
+    }
+
+    let existingClans;
+    try {
+      existingClans = await store.listClans();
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return "Nothing was saved: database is not available right now.";
+      }
+      throw err;
+    }
+
+    if (existingClans.length >= MAX_CLANS) {
+      return `Cannot add clans: the list already holds the maximum of ${MAX_CLANS} clans.`;
+    }
+
+    const existingTags = new Set(existingClans.map((c) => c.tag));
+    const seenInCommand = new Set();
+    const results = [];
+    const clansToSave = [];
+
+    for (const tag of parsedTags) {
+      if (existingTags.has(tag) || seenInCommand.has(tag)) {
+        results.push({ type: "skip", tag, reason: "already listed" });
+        continue;
+      }
+      seenInCommand.add(tag);
+
+      let clanData;
+      try {
+        clanData = await clash.getClan(tag);
+      } catch (err) {
+        if (err instanceof ClashApiError) {
+          results.push({ type: "skip", tag, reason: "could not check right now" });
+          continue;
+        }
+        throw err;
+      }
+
+      if (!clanData) {
+        results.push({ type: "skip", tag, reason: "not found" });
+        continue;
+      }
+
+      const displayName = sanitizeDisplayName(clanData.name) || clanData.tag;
+      clansToSave.push({ tag: clanData.tag, name: displayName });
+      results.push({
+        type: "add",
+        tag: clanData.tag,
+        name: displayName,
+        league: clanData.warLeague,
+      });
+    }
+
+    if (existingClans.length + clansToSave.length > MAX_CLANS) {
+      return `Cannot add ${clansToSave.length} clan(s): the list holds at most ${MAX_CLANS} clans (${existingClans.length}/${MAX_CLANS} used). Nothing was saved.`;
+    }
+
+    if (clansToSave.length > 0) {
+      try {
+        await store.addClans(clansToSave, userNo);
+        logger.info(`Admin ${userNo} added ${clansToSave.length} CWL clan(s).`);
+      } catch (err) {
+        if (err instanceof StoreUnavailableError) {
+          return "Nothing was saved: database is not available right now.";
+        }
+        throw err;
+      }
+    }
+
+    return results
+      .map((item) =>
+        item.type === "add"
+          ? `Added: ${item.name} (${item.league})`
+          : `Skipped: ${item.tag} (${item.reason})`
+      )
+      .join("\n");
+  }
+
+  async function handleRemoveClan({ argsText, userNo }) {
+    const tokens = tokenizeArgs(argsText);
+    if (tokens.length === 0) return REMOVE_USAGE;
+    if (tokens.length > MAX_TOKENS_PER_CMD) {
+      return `Cannot remove more than ${MAX_TOKENS_PER_CMD} clans at once. Nothing was removed.`;
+    }
+
+    let existingClans;
+    try {
+      existingClans = await store.listClans();
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return "Nothing was removed: database is not available right now.";
+      }
+      throw err;
+    }
+
+    const ordered = sortClansForDisplay(existingClans, getLeagueForTag);
+    const byTag = new Map(ordered.map((clan) => [clan.tag, clan]));
+
+    // Resolve every token before removing anything so "2 3" matches pre-removal positions.
+    const targets = [];
+    const seenTags = new Set();
+    for (const token of tokens) {
+      let resolved = null;
+      if (DIGITS_RE.test(token)) {
+        const num = Number(token);
+        if (Number.isSafeInteger(num) && num >= 1 && num <= ordered.length) {
+          resolved = ordered[num - 1];
+        } else {
+          return `Unknown clan number: ${token}. Nothing was removed.`;
+        }
+      } else {
+        const tag = extractTagInput(token);
+        if (!tag || !byTag.has(tag)) {
+          return `Unknown clan: ${sanitizeDisplayName(token) || "invalid"}. Nothing was removed.`;
+        }
+        resolved = byTag.get(tag);
+      }
+
+      if (!seenTags.has(resolved.tag)) {
+        seenTags.add(resolved.tag);
+        targets.push(resolved);
+      }
+    }
+
+    try {
+      await store.removeClans(
+        targets.map((c) => c.tag),
+        userNo
+      );
+      logger.info(`Admin ${userNo} removed ${targets.length} CWL clan(s).`);
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return "Nothing was removed: database is not available right now.";
+      }
+      throw err;
+    }
+
+    return targets
+      .map((clan) => `Removed: ${sanitizeDisplayName(clan.name) || clan.tag}`)
+      .join("\n");
+  }
+
+  return {
+    handleAddClan,
+    handleRemoveClan,
+  };
+}
+
+module.exports = {
+  MAX_CLANS,
+  extractTagInput,
+  sanitizeDisplayName,
+  sortClansForDisplay,
+  createClansHandler,
+};
