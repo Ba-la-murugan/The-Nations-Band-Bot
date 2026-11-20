@@ -117,8 +117,8 @@ Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
 |---|---|---|---|
 | `!admin` | `!admin` | Lists all admin commands and their descriptions | Active |
 | `!status` | `!status` | Shows per-channel connection state, uptime, last login failure, database status, and game data age (in IST) | Active |
-| `!addclan` | `!addclan <clan> [...]` | Adds CWL clans by tag or Clash link | Stubbed (`addclan is not set up yet.`) |
-| `!removeclan` | `!removeclan <clan> [...]` | Removes CWL clans by list number or tag | Stubbed (`removeclan is not set up yet.`) |
+| `!addclan` | `!addclan <clan> [...]` | Adds CWL clans by tag or Clash link (max 20) | Active |
+| `!removeclan` | `!removeclan <clan> [...]` | Removes CWL clans by list number or tag | Active |
 | `!cwlstarted` | `!cwlstarted <clan> [...]` | Marks clan(s) as CWL started for the current CWL month | Stubbed (`cwlstarted is not set up yet.`) |
 | `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Stubbed (`cwlnotstarted is not set up yet.`) |
 | `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Stubbed (`cwlth is not set up yet.`) |
@@ -144,13 +144,26 @@ Admin commands:
 ```
 
 #### `!status`
-All timestamps in `!status` use `YYYY-MM-DD HH:MM:SS IST` (UTC+05:30). Before database and game data modules are wired, those two lines report `not set up`:
+All timestamps in `!status` use `YYYY-MM-DD HH:MM:SS IST` (UTC+05:30). Before database and game data modules are configured, those two lines report `not set up`:
 ```text
 Chat C-ExampleChat01: connected (since 2026-12-02 10:15:00 IST)
 Uptime: 1h 23m 45s
 Last login failure: none
 Database: not set up
 Game data: not set up
+```
+
+#### `!addclan <tag or link> [...]`
+Validates every tag (accepting `#` or no `#`, lowercase, `O` -> `0`, or a Clash link's `tag=` value without ever opening the URL), checks the Clash API for each new clan, enforces the 20-clan limit, and logs the change:
+```text
+Added: Example Clan (Master League I)
+Skipped: #2UVCJ890 (already listed)
+```
+
+#### `!removeclan <number or tag> [...]`
+Resolves every item against the current list order before removing anything, deletes the clan's saved monthly state in the same step, and logs the change:
+```text
+Removed: Example Clan
 ```
 
 Possible per-chat states reported by `!status`:
