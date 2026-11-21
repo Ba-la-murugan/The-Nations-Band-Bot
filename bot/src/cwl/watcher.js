@@ -47,16 +47,43 @@ function createWatcher(deps = {}) {
       }
 
       for (const listed of listedClans) {
+        const prev = cache.get(listed.tag) || null;
+        let clanData = prev ? prev.clan : null;
+        let clanOk = false;
+        let fetchedAt = prev ? prev.fetchedAt : 0;
+
         try {
-          const clanData = await clash.getClan(listed.tag);
-          if (clanData) {
-            cache.set(listed.tag, {
-              clan: clanData,
-              fetchedAt: nowFn(),
-            });
+          const nextClan = await clash.getClan(listed.tag);
+          if (nextClan) {
+            clanData = nextClan;
+            clanOk = true;
           }
         } catch {
-          // Failed read keeps the older cached answer (SPECS S8).
+          // Failed read keeps the older cached clan answer (SPECS S8).
+        }
+
+        let cwlGroup = prev ? prev.cwlGroup || null : null;
+        let cwlOk = typeof clash.getCwlGroup !== "function";
+        if (!cwlOk) {
+          try {
+            cwlGroup = await clash.getCwlGroup(listed.tag);
+            cwlOk = true;
+          } catch {
+            // Failed read keeps the older cached CWL group answer (SPECS S8).
+          }
+        }
+
+        if (clanData) {
+          if (clanOk && cwlOk) {
+            fetchedAt = nowFn();
+          } else if (fetchedAt === 0 && (clanOk || cwlOk)) {
+            fetchedAt = nowFn();
+          }
+          cache.set(listed.tag, {
+            clan: clanData,
+            cwlGroup,
+            fetchedAt,
+          });
         }
       }
     } finally {
