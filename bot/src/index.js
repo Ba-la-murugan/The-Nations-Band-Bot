@@ -11,6 +11,7 @@ const { createHealth } = require("./health");
 const { createStore } = require("./store");
 const { createClashClient } = require("./clash");
 const { createClansHandler } = require("./cwl/clans");
+const { createWatcher } = require("./cwl/watcher");
 
 function createApp(deps = {}) {
   const logger = deps.logger || defaultLogger;
@@ -24,8 +25,18 @@ function createApp(deps = {}) {
   const texts = createTexts(commands);
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
   const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
+  const watcher =
+    deps.watcher || createWatcher({ store, clash, logger, now: nowFn });
   const clansHandler =
-    deps.clansHandler || createClansHandler({ store, clash, logger });
+    deps.clansHandler ||
+    createClansHandler({
+      store,
+      clash,
+      logger,
+      now: nowFn,
+      leagueSpots: commands.leagueSpots,
+      getCachedClan: watcher.getCachedClan,
+    });
   const connection = (deps.createConnection || createConnection)({
     config,
     logger,
@@ -40,7 +51,7 @@ function createApp(deps = {}) {
     getLastLoginFailure: connection.getLastLoginFailure,
     getLastIncomingAt: connection.getLastIncomingAt,
     getDatabaseState: deps.getDatabaseState || store.getDatabaseState,
-    getGameDataOldestAt: deps.getGameDataOldestAt,
+    getGameDataOldestAt: deps.getGameDataOldestAt || watcher.getGameDataOldestAt,
   });
 
   const router = createRouter({
@@ -53,6 +64,7 @@ function createApp(deps = {}) {
       status: async () => health.formatStatusText(),
       addclan: clansHandler.handleAddClan,
       removeclan: clansHandler.handleRemoveClan,
+      cwlclans: clansHandler.handleCwlClans,
       ...(deps.handlers || {}),
     },
   });
@@ -92,12 +104,16 @@ function createApp(deps = {}) {
         } else {
           logger.warn("WS_URL is not configured; skipping BAND WebSocket connection.");
         }
-        syncStoreFromStartup().finally(() => resolve({ port: boundPort }));
+        syncStoreFromStartup().finally(() => {
+          watcher.start();
+          resolve({ port: boundPort });
+        });
       });
     });
   }
 
   function stop() {
+    watcher.stop();
     connection.close();
     return new Promise((resolve) => {
       if (!server.listening) {
@@ -116,6 +132,7 @@ function createApp(deps = {}) {
     texts,
     store,
     clash,
+    watcher,
     connection,
     health,
     router,
