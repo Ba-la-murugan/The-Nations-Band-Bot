@@ -1,10 +1,17 @@
-// CWL clan list commands: !addclan and !removeclan (SPECS S4, FR-07, FR-08, SECURITY T6).
+// CWL clan list commands: !addclan, !removeclan, and !cwlclans (SPECS S4, S9, FR-07 to FR-09).
 
 const { normalizeTag, ClashApiError } = require("../clash");
 const { StoreUnavailableError } = require("../store");
+const { formatIst } = require("../health");
+const {
+  DEFAULT_MASTER1_TH,
+  calculateSpots,
+  evaluateBasicClanState,
+} = require("./rules");
 
 const MAX_CLANS = 20;
 const MAX_TOKENS_PER_CMD = 20;
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const DIGITS_RE = /^\d+$/;
 const CONTROL_CHARS_RE = /[\r\n\u0000-\u001f\u007f]/g;
 
@@ -16,7 +23,7 @@ const LEAGUE_ORDER = Object.freeze({
 
 function sanitizeDisplayName(name) {
   if (typeof name !== "string") return "";
-  return name.replace(CONTROL_CHARS_RE, " ").trim().slice(0, 40);
+  return name.replace(CONTROL_CHARS_RE, " ").trim().slice(0, 40).trim();
 }
 
 // Extracts a clan tag from either a raw tag (#2PYLQGRJ / 2pylqgrj) or a Clash link
@@ -74,7 +81,27 @@ function createClansHandler(deps = {}) {
   const store = deps.store;
   const clash = deps.clash;
   const logger = deps.logger || require("../logger");
-  const getLeagueForTag = deps.getLeagueForTag || (() => "");
+  const nowFn = deps.now || Date.now;
+  const leagueSpots = deps.leagueSpots || {};
+  const getCachedClan = deps.getCachedClan || (() => null);
+  const getLeagueForTag =
+    deps.getLeagueForTag || ((tag) => getCachedClan(tag)?.clan?.warLeague || "");
+  const getMaster1Th =
+    deps.getMaster1Th ||
+    (async () => {
+      if (!store || typeof store.getSetting !== "function" || !store.isConfigured()) {
+        return DEFAULT_MASTER1_TH;
+      }
+      try {
+        const raw = await store.getSetting("master1_th");
+        const parsed = Number(raw);
+        return Number.isInteger(parsed) && parsed >= 8 && parsed <= 30
+          ? parsed
+          : DEFAULT_MASTER1_TH;
+      } catch {
+        return DEFAULT_MASTER1_TH;
+      }
+    });
 
   const ADD_USAGE = [
     "Usage: !addclan <tag or link> [<tag or link> ...]",
@@ -244,14 +271,73 @@ function createClansHandler(deps = {}) {
       .join("\n");
   }
 
+  async function handleCwlClans() {
+    let listedClans;
+    try {
+      listedClans = await store.listClans();
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return "The clan list is not available right now.";
+      }
+      throw err;
+    }
+
+    if (listedClans.length === 0) {
+      return "No CWL clans are listed yet.";
+    }
+
+    const ordered = sortClansForDisplay(listedClans, getLeagueForTag);
+    const master1Th = await getMaster1Th();
+    const lines = ["Nations CWL clans:"];
+    let oldestFetchedAt = 0;
+
+    for (let i = 0; i < ordered.length; i++) {
+      const listed = ordered[i];
+      const cached = getCachedClan(listed.tag);
+      const displayName =
+        sanitizeDisplayName((cached && cached.clan && cached.clan.name) || listed.name) || listed.tag;
+
+      if (!cached || !cached.clan) {
+        lines.push(`${i + 1}. ${displayName}: no data right now`);
+        continue;
+      }
+
+      if (cached.fetchedAt > 0 && (oldestFetchedAt === 0 || cached.fetchedAt < oldestFetchedAt)) {
+        oldestFetchedAt = cached.fetchedAt;
+      }
+
+      const spotsInfo = calculateSpots(cached.clan, leagueSpots, master1Th);
+      const state = evaluateBasicClanState(cached.clan, spotsInfo);
+
+      if (state === "Open") {
+        lines.push(
+          `${i + 1}. ${displayName} (${spotsInfo.leagueLabel}): Open, ${spotsInfo.filled}/${spotsInfo.spots} filled, ${spotsInfo.open} spots open`
+        );
+        lines.push(
+          `https://link.clashofclans.com/en?action=OpenClanProfile&tag=${listed.tag.replace(/^#/, "")}`
+        );
+      } else {
+        lines.push(`${i + 1}. ${displayName} (${spotsInfo.leagueLabel}): ${state}`);
+      }
+    }
+
+    if (oldestFetchedAt > 0 && nowFn() - oldestFetchedAt > FIVE_MINUTES_MS) {
+      lines.push(`Data from ${formatIst(oldestFetchedAt)}`);
+    }
+
+    return lines.join("\n");
+  }
+
   return {
     handleAddClan,
     handleRemoveClan,
+    handleCwlClans,
   };
 }
 
 module.exports = {
   MAX_CLANS,
+  FIVE_MINUTES_MS,
   extractTagInput,
   sanitizeDisplayName,
   sortClansForDisplay,
