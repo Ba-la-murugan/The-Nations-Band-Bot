@@ -68,6 +68,14 @@ function calculateSpots(clanData, leagueSpots = {}, master1Th = DEFAULT_MASTER1_
   };
 }
 
+function evaluateBasicClanState(clanData, spotsInfo) {
+  if (!clanData || !spotsInfo) return "no data right now";
+  if (spotsInfo.isFull) return "Full";
+  const type = typeof clanData.type === "string" ? clanData.type.trim().toLowerCase() : "";
+  if (type === "closed" || type === "inviteonly") return "Not open yet";
+  return "Open";
+}
+
 module.exports = {
   DEFAULT_MASTER1_TH,
   MASTER_LEAGUE_1,
@@ -76,4 +84,5 @@ module.exports = {
   formatLeagueLabel,
   getCountedMembers,
   calculateSpots,
+  evaluateBasicClanState,
 };
