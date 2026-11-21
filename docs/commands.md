@@ -67,7 +67,7 @@ Anyone in a configured BAND channel can use these commands.
 | `!fwa` | — | Shows FWA basics | Active |
 | `!links` | `!base`, `!bases` | Shows all saved FWA base links sorted highest Town Hall first | Active |
 | `!th<level>` / `!th <level>` | — | Shows the FWA base link for one Town Hall level | Active |
-| `!cwlclans` | — | Shows the live CWL clan list, open spots, and states | Stubbed (`cwlclans is not set up yet.`) |
+| `!cwlclans` | — | Shows the live CWL clan list, open spots, and states | Active |
 
 ### Examples of public replies
 
@@ -106,6 +106,17 @@ Example: !th15
 
 #### `!links` (or `!base`, `!bases`)
 Returns the header from `bot/content/commands.json` (`responses.linksHeader`), a blank line, and every configured Town Hall level sorted from highest (`TH18`) down to lowest (`TH8`), with each level label followed by its `https://link.clashofclans.com/...` URL.
+
+#### `!cwlclans`
+Answers directly from the two-minute background watcher's cached game data (never calls the Clash API per chat message). Clans are ordered with Master 1 first, then Master 2, Master 3, and others, then by add time. Only `Open` clans show spot counts and a Clash profile link:
+```text
+Nations CWL clans:
+1. Clan A (Master 1): Open, 10/15 filled, 5 spots open
+https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ
+2. Clan B (Master 1): Full
+3. Clan C (Master 2): Not open yet
+```
+If the oldest cached clan data is more than 5 minutes old, a final line shows `Data from <YYYY-MM-DD HH:MM:SS> IST`. If no clans are listed, it replies `No CWL clans are listed yet.`; if the database cannot be reached, `The clan list is not available right now.`.
 
 ---
 

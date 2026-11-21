@@ -19,7 +19,7 @@ A Node.js chat bot for The Nations' BAND chats that replies to `!` and `;` comma
 ## Repository layout
 
 - `bot/` — The Node.js application:
-  - `src/` — Source modules (`index.js`, `config.js`, `store.js`, `clash.js`, `cwl/clans.js`, `cwl/rules.js`, `router.js`, `permissions.js`, `texts.js`, `health.js`, `logger.js`, `ws/connection.js`, `ws/protocol.js`)
+  - `src/` — Source modules (`index.js`, `config.js`, `store.js`, `clash.js`, `cwl/clans.js`, `cwl/rules.js`, `cwl/watcher.js`, `router.js`, `permissions.js`, `texts.js`, `health.js`, `logger.js`, `ws/connection.js`, `ws/protocol.js`)
   - `content/commands.json` — Default public command texts, FWA base links, reply templates, and league spot capacities
   - `test/` — Automated test suite using Node's built-in test runner (`node --test`)
   - `.env.example` — Placeholder environment template (copy to `bot/.env` locally; never commit `.env`)
