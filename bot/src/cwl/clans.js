@@ -5,6 +5,7 @@ const { StoreUnavailableError } = require("../store");
 const { formatIst } = require("../health");
 const {
   DEFAULT_MASTER1_TH,
+  getCwlMonth,
   calculateSpots,
   evaluateBasicClanState,
 } = require("./rules");
@@ -288,6 +289,7 @@ function createClansHandler(deps = {}) {
 
     const ordered = sortClansForDisplay(listedClans, getLeagueForTag);
     const master1Th = await getMaster1Th();
+    const cwlMonth = getCwlMonth(nowFn());
     const lines = ["Nations CWL clans:"];
     let oldestFetchedAt = 0;
 
@@ -307,7 +309,10 @@ function createClansHandler(deps = {}) {
       }
 
       const spotsInfo = calculateSpots(cached.clan, leagueSpots, master1Th);
-      const state = evaluateBasicClanState(cached.clan, spotsInfo);
+      const state = evaluateBasicClanState(cached.clan, spotsInfo, {
+        cwlGroup: cached.cwlGroup || null,
+        cwlMonth,
+      });
 
       if (state === "Open") {
         lines.push(
@@ -316,6 +321,8 @@ function createClansHandler(deps = {}) {
         lines.push(
           `https://link.clashofclans.com/en?action=OpenClanProfile&tag=${listed.tag.replace(/^#/, "")}`
         );
+      } else if (state === "CWL started") {
+        lines.push(`${i + 1}. ${displayName} (${spotsInfo.leagueLabel}): CWL started. Join only for your attacks.`);
       } else {
         lines.push(`${i + 1}. ${displayName} (${spotsInfo.leagueLabel}): ${state}`);
       }
