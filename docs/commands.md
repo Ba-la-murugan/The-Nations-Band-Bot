@@ -173,13 +173,22 @@ Possible per-chat states reported by `!status`:
 
 ---
 
-## League spot capacities (`commands.json`)
+## How CWL spots are counted (`cwl/rules.js`)
 
-While live CWL tracking commands are wired in a later phase, `bot/content/commands.json` already defines and validates the league spot table (`leagueSpots`) at startup:
+`bot/content/commands.json` defines the spot capacity for each war league (`leagueSpots`):
 
-| League name | Spots |
-|---|---|
-| `Master League I` | `15` |
-| `Master League II` | `30` |
-| `Master League III` | `30` |
-| `default` (any other league) | `30` |
+| League name | Short label | Spots |
+|---|---|---|
+| `Master League I` | `Master 1` | `15` |
+| `Master League II` | `Master 2` | `30` |
+| `Master League III` | `Master 3` | `30` |
+| `default` (any other league) | *(league name)* | `30` |
+
+Counted members include every member in the clan **except**:
+1. Members with the in-game role `leader` or `coLeader`.
+2. In `Master League I` only, members whose Town Hall level is not the Master 1 Town Hall (`18` by default, or updated via `!cwlth<level>`).
+
+- **Filled spots:** `min(countedMembers, spots)` (capped at `spots`, never overflowing).
+- **Open spots:** `max(0, spots - filled)` (never negative).
+
+*Example:* A `Master League I` clan with `15` members — `2` leaders and `3` accounts below TH18 — has `10` counted members: `10/15 filled, 5 spots open`.
