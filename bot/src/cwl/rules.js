@@ -5,6 +5,7 @@ const DEFAULT_MASTER1_TH = 18;
 const DEFAULT_FALLBACK_SPOTS = 30;
 const MASTER_LEAGUE_1 = "Master League I";
 const CWL_MONTH_OFFSET_DAYS = 5;
+const PRUNE_RETENTION_DAYS = 60;
 
 const SHORT_LEAGUE_LABELS = Object.freeze({
   "Master League I": "Master 1",
@@ -69,18 +70,27 @@ function calculateSpots(clanData, leagueSpots = {}, master1Th = DEFAULT_MASTER1_
   };
 }
 
-/** Returns the CWL season month ("YYYY-MM") for the UTC calendar date 5 days after nowMs (SPECS S6, DEC-08). */
-function getCwlMonth(nowMs) {
+function formatShiftedUtcMonth(nowMs, dayOffset) {
   if (typeof nowMs !== "number" || !Number.isFinite(nowMs)) {
     throw new TypeError("nowMs must be a finite timestamp in milliseconds.");
   }
   const base = new Date(nowMs);
   const shifted = new Date(
-    Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + CWL_MONTH_OFFSET_DAYS)
+    Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + dayOffset)
   );
   const year = shifted.getUTCFullYear();
   const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
   return `${year}-${month}`;
+}
+
+/** Returns the CWL season month ("YYYY-MM") for the UTC calendar date 5 days after nowMs (SPECS S6, DEC-08). */
+function getCwlMonth(nowMs) {
+  return formatShiftedUtcMonth(nowMs, CWL_MONTH_OFFSET_DAYS);
+}
+
+/** Returns the cutoff CWL month ("YYYY-MM") 60 UTC days before nowMs for pruning old clan_state rows (SPECS S12). */
+function getPruneCutoffMonth(nowMs) {
+  return formatShiftedUtcMonth(nowMs, -PRUNE_RETENTION_DAYS);
 }
 
 /** Evaluates a clan's CWL group for the given CWL month ("CWL started", "CWL finished", or null). */
@@ -103,7 +113,16 @@ function evaluateBasicClanState(clanData, spotsInfo, options = {}) {
     const gameState = evaluateGameCwlState(options.cwlGroup || null, cwlMonth);
     if (gameState) return gameState;
   }
-  if (spotsInfo.isFull) return "Full";
+
+  const stateMatchesMonth =
+    options &&
+    options.clanState &&
+    (!options.clanState.cwlMonth || !cwlMonth || options.clanState.cwlMonth === cwlMonth);
+  const locked = Boolean(
+    (stateMatchesMonth && options.clanState.lockedAt > 0) || (options && options.isLocked)
+  );
+  if (locked || spotsInfo.isFull) return "Full";
+
   const type = typeof clanData.type === "string" ? clanData.type.trim().toLowerCase() : "";
   if (type === "closed" || type === "inviteonly") return "Not open yet";
   return "Open";
@@ -118,6 +137,7 @@ module.exports = {
   getCountedMembers,
   calculateSpots,
   getCwlMonth,
+  getPruneCutoffMonth,
   evaluateGameCwlState,
   evaluateBasicClanState,
 };
