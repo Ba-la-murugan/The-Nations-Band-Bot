@@ -1,13 +1,37 @@
-// Background CWL watcher: refreshes listed clans from Clash API every 2 minutes
-// and keeps the latest answers in memory for !cwlclans (SPECS S8, S9, DEC-06).
+// Background CWL watcher: refreshes listed clans & CWL groups from Clash API every 2 minutes,
+// keeps the latest answers in memory for !cwlclans, and saves monthly locks when full (SPECS S8, DEC-06).
+
+const {
+  DEFAULT_MASTER1_TH,
+  getCwlMonth,
+  getPruneCutoffMonth,
+  calculateSpots,
+} = require("./rules");
 
 const DEFAULT_POLL_INTERVAL_MS = 2 * 60 * 1000;
+
+async function readMaster1ThSetting(store) {
+  if (!store || typeof store.getSetting !== "function" || !store.isConfigured()) {
+    return DEFAULT_MASTER1_TH;
+  }
+  try {
+    const raw = await store.getSetting("master1_th");
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed >= 8 && parsed <= 30
+      ? parsed
+      : DEFAULT_MASTER1_TH;
+  } catch {
+    return DEFAULT_MASTER1_TH;
+  }
+}
 
 function createWatcher(deps = {}) {
   const store = deps.store;
   const clash = deps.clash;
   const logger = deps.logger || require("../logger");
   const nowFn = deps.now || Date.now;
+  const leagueSpots = deps.leagueSpots || {};
+  const getMaster1Th = deps.getMaster1Th || (() => readMaster1ThSetting(store));
   const intervalMs =
     typeof deps.intervalMs === "number" && deps.intervalMs > 0
       ? deps.intervalMs
@@ -15,9 +39,10 @@ function createWatcher(deps = {}) {
   const setPeriodic = deps.setInterval || setInterval;
   const clearPeriodic = deps.clearInterval || clearInterval;
 
-  const cache = new Map(); // tag -> { clan, fetchedAt }
+  const cache = new Map(); // tag -> { clan, cwlGroup, fetchedAt }
   let timer = null;
   let refreshing = false;
+  let lastPrunedCutoff = "";
 
   async function refreshOnce() {
     if (refreshing) return;
@@ -45,6 +70,37 @@ function createWatcher(deps = {}) {
       if (listedClans.length === 0) {
         return;
       }
+
+      const nowMs = nowFn();
+      const cwlMonth = getCwlMonth(nowMs);
+
+      if (typeof store.pruneClanStatesBefore === "function") {
+        const cutoffMonth = getPruneCutoffMonth(nowMs);
+        if (cutoffMonth !== lastPrunedCutoff) {
+          try {
+            await store.pruneClanStatesBefore(cutoffMonth);
+            lastPrunedCutoff = cutoffMonth;
+          } catch {
+            // Skip refresh silently when DB is unreachable (SPECS S8).
+            return;
+          }
+        }
+      }
+
+      const stateByTag = new Map();
+      if (typeof store.getClanStatesForMonth === "function") {
+        try {
+          const states = await store.getClanStatesForMonth(cwlMonth);
+          for (const stateRow of states) {
+            stateByTag.set(stateRow.tag, stateRow);
+          }
+        } catch {
+          // Skip refresh silently when DB is unreachable (SPECS S8).
+          return;
+        }
+      }
+
+      const master1Th = await getMaster1Th();
 
       for (const listed of listedClans) {
         const prev = cache.get(listed.tag) || null;
@@ -84,6 +140,28 @@ function createWatcher(deps = {}) {
             cwlGroup,
             fetchedAt,
           });
+        }
+
+        if (clanOk && clanData && typeof store.lockClan === "function") {
+          const spotsInfo = calculateSpots(clanData, leagueSpots, master1Th);
+          const existingState = stateByTag.get(listed.tag);
+          const alreadyLocked = Boolean(existingState && existingState.lockedAt > 0);
+          if (spotsInfo.isFull && !alreadyLocked) {
+            const lockTs = nowFn();
+            try {
+              await store.lockClan(listed.tag, cwlMonth, lockTs);
+              stateByTag.set(listed.tag, {
+                ...(existingState || { tag: listed.tag, cwlMonth }),
+                lockedAt: lockTs,
+              });
+              logger.info(`Locked CWL clan for ${cwlMonth} (${spotsInfo.filled}/${spotsInfo.spots}).`);
+            } catch (err) {
+              logger.warn(
+                "Failed to persist CWL clan lock:",
+                err && err.message ? err.message : String(err)
+              );
+            }
+          }
         }
       }
     } finally {
@@ -144,5 +222,6 @@ function createWatcher(deps = {}) {
 
 module.exports = {
   DEFAULT_POLL_INTERVAL_MS,
+  readMaster1ThSetting,
   createWatcher,
 };
