@@ -336,3 +336,112 @@ test("createApp wires !cwlclans and watcher timer lifecycle cleanly", async () =
     await app.stop();
   }
 });
+
+test("watcher locks full clans idempotently across restarts and expires locks after CWL month rolls over", async () => {
+  let clock = Date.UTC(2026, 9, 31, 14, 0, 0); // CWL month = "2026-11"
+  let lockCalls = 0;
+  let memberCount = 15;
+  const prunedCutoffs = [];
+  const stateRows = new Map(); // `${tag}:${cwlMonth}` -> row
+
+  const sharedStore = {
+    isConfigured: () => true,
+    async listClans() {
+      return [{ tag: "#2PYLQGRJ", name: "Clan Lock", addedBy: 1001, addedAt: 100 }];
+    },
+    async getSetting() {
+      return null;
+    },
+    async getClanStatesForMonth(cwlMonth) {
+      return Array.from(stateRows.values()).filter((r) => r.cwlMonth === cwlMonth);
+    },
+    async lockClan(tag, cwlMonth, nowMs) {
+      lockCalls++;
+      const key = `${tag}:${cwlMonth}`;
+      if (!stateRows.has(key)) {
+        stateRows.set(key, {
+          tag,
+          cwlMonth,
+          lockedAt: nowMs,
+          fullAlertSentAt: null,
+          adminMark: null,
+          markedBy: null,
+          markedAt: null,
+        });
+      }
+    },
+    async pruneClanStatesBefore(cutoffMonth) {
+      prunedCutoffs.push(cutoffMonth);
+      for (const [key, row] of stateRows.entries()) {
+        if (row.cwlMonth < cutoffMonth) {
+          stateRows.delete(key);
+        }
+      }
+    },
+  };
+
+  const clash = {
+    isConfigured: () => true,
+    async getClan(tag) {
+      return {
+        tag,
+        name: "Clan Lock",
+        type: "open",
+        warLeague: "Master League I",
+        members: makeMembers(memberCount, 18),
+      };
+    },
+    async getCwlGroup() {
+      return null;
+    },
+  };
+
+  // First process: clan fills to 15/15 on Oct 31 -> locked once for 2026-11
+  const watcher1 = createWatcher({
+    store: sharedStore,
+    clash,
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+  });
+  await watcher1.refreshOnce();
+  await watcher1.refreshOnce();
+  assert.equal(lockCalls, 1);
+
+  // Restart simulation with a fresh watcher + clans handler on the same store, 12 members leave (3/15 left)
+  clock = Date.UTC(2026, 10, 5, 10, 0, 0); // Nov 5 -> still "2026-11"
+  memberCount = 3;
+  const watcher2 = createWatcher({
+    store: sharedStore,
+    clash,
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+  });
+  await watcher2.refreshOnce();
+  assert.equal(lockCalls, 1);
+
+  const clansHandler2 = createClansHandler({
+    store: sharedStore,
+    clash,
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+    getCachedClan: watcher2.getCachedClan,
+  });
+  const replyNov5 = await clansHandler2.handleCwlClans();
+  assert.ok(replyNov5.includes("1. Clan Lock (Master 1): Full"));
+  assert.equal(replyNov5.includes("OpenClanProfile"), false);
+
+  // Advance to Nov 27 -> CWL month rolls to "2026-12", old November lock no longer applies
+  clock = Date.UTC(2026, 10, 27, 10, 0, 0);
+  await watcher2.refreshOnce();
+  const replyNov27 = await clansHandler2.handleCwlClans();
+  assert.ok(replyNov27.includes("1. Clan Lock (Master 1): Open, 3/15 filled, 12 spots open"));
+
+  // Over 60 days after November ends (Jan 30, 2027), watcher prunes "2026-11" rows
+  clock = Date.UTC(2027, 0, 30, 10, 0, 0);
+  await watcher2.refreshOnce();
+  assert.equal(prunedCutoffs.includes("2026-12"), true);
+  assert.equal(stateRows.has("#2PYLQGRJ:2026-11"), false);
+});

@@ -6,6 +6,7 @@ const {
   getCountedMembers,
   calculateSpots,
   getCwlMonth,
+  getPruneCutoffMonth,
   evaluateGameCwlState,
   evaluateBasicClanState,
 } = require("../src/cwl/rules");
@@ -163,4 +164,62 @@ test("evaluateGameCwlState and evaluateBasicClanState handle CWL group states an
     }),
     "no data right now"
   );
+});
+
+test("evaluateBasicClanState respects monthly lock when members leave and clears on next CWL month", () => {
+  const lockedState = { tag: "#2PYLQGRJ", cwlMonth: "2026-11", lockedAt: Date.UTC(2026, 9, 31, 12, 0) };
+
+  // Locked on Oct 31 still counts on Nov 5 ("2026-11") even with 3 open members left
+  const nov5Month = getCwlMonth(Date.UTC(2026, 10, 5, 12, 0));
+  assert.equal(nov5Month, "2026-11");
+  assert.equal(
+    evaluateBasicClanState(
+      { type: "open" },
+      { isFull: false },
+      { cwlMonth: nov5Month, clanState: lockedState }
+    ),
+    "Full"
+  );
+
+  // Also beats Not open yet, while game CWL started/finished still wins, and missing data stays no data right now
+  assert.equal(
+    evaluateBasicClanState(
+      { type: "closed" },
+      { isFull: false },
+      { cwlMonth: nov5Month, clanState: lockedState }
+    ),
+    "Full"
+  );
+  assert.equal(
+    evaluateBasicClanState(
+      { type: "open" },
+      { isFull: false },
+      {
+        cwlMonth: nov5Month,
+        clanState: lockedState,
+        cwlGroup: { state: "inWar", season: "2026-11" },
+      }
+    ),
+    "CWL started"
+  );
+  assert.equal(
+    evaluateBasicClanState(null, null, { cwlMonth: nov5Month, clanState: lockedState }),
+    "no data right now"
+  );
+
+  // On Nov 27 ("2026-12"), the November lock no longer applies
+  const nov27Month = getCwlMonth(Date.UTC(2026, 10, 27, 12, 0));
+  assert.equal(nov27Month, "2026-12");
+  assert.equal(
+    evaluateBasicClanState(
+      { type: "open" },
+      { isFull: false },
+      { cwlMonth: nov27Month, clanState: lockedState }
+    ),
+    "Open"
+  );
+
+  // Prune cutoff removes CWL months >60 days after ending
+  assert.equal(getPruneCutoffMonth(Date.UTC(2027, 0, 29, 0, 0)), "2026-11");
+  assert.equal(getPruneCutoffMonth(Date.UTC(2027, 0, 30, 0, 0)), "2026-12");
 });
