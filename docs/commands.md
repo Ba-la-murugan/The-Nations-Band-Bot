@@ -114,9 +114,11 @@ Nations CWL clans:
 1. Clan A (Master 1): Open, 10/15 filled, 5 spots open
 https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ
 2. Clan B (Master 1): Full
-3. Clan C (Master 2): Not open yet
+3. Clan C (Master 2): CWL started. Join only for your attacks.
+4. Clan D (Master 2): Not open yet
+5. Clan E (Master 3): CWL finished
 ```
-If the oldest cached clan data is more than 5 minutes old, a final line shows `Data from <YYYY-MM-DD HH:MM:SS> IST`. If no clans are listed, it replies `No CWL clans are listed yet.`; if the database cannot be reached, `The clan list is not available right now.`.
+When a clan has no cached game snapshot yet, it shows `no data right now`. If the oldest cached clan data is more than 5 minutes old, a final line shows `Data from <YYYY-MM-DD HH:MM:SS> IST`. If no clans are listed, it replies `No CWL clans are listed yet.`; if the database cannot be reached, `The clan list is not available right now.`.
 
 ---
 
@@ -203,3 +205,13 @@ Counted members include every member in the clan **except**:
 - **Open spots:** `max(0, spots - filled)` (never negative).
 
 *Example:* A `Master League I` clan with `15` members — `2` leaders and `3` accounts below TH18 — has `10` counted members: `10/15 filled, 5 spots open`.
+
+---
+
+## CWL month and game states (`cwl/rules.js`)
+
+- **CWL month (`YYYY-MM`):** calculated from the UTC calendar date **5 days after the current time** (so October 31 already resolves to November, and November 26 already resolves to December).
+- **Game CWL group state:** only a CWL group whose `season` matches the current CWL month counts:
+  - `preparation` or `inWar` -> `CWL started` (displayed in `!cwlclans` as `CWL started. Join only for your attacks.`).
+  - `ended` -> `CWL finished`.
+  - Any other season, `notInWar`, or `404` -> ignored, falling back to `Full` / `Not open yet` / `Open`.
