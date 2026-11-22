@@ -4,11 +4,11 @@ const { normalizeTag, ClashApiError } = require("../clash");
 const { StoreUnavailableError } = require("../store");
 const { formatIst } = require("../health");
 const {
-  DEFAULT_MASTER1_TH,
   getCwlMonth,
   calculateSpots,
   evaluateBasicClanState,
 } = require("./rules");
+const { readMaster1ThSetting } = require("./watcher");
 
 const MAX_CLANS = 20;
 const MAX_TOKENS_PER_CMD = 20;
@@ -88,21 +88,7 @@ function createClansHandler(deps = {}) {
   const getLeagueForTag =
     deps.getLeagueForTag || ((tag) => getCachedClan(tag)?.clan?.warLeague || "");
   const getMaster1Th =
-    deps.getMaster1Th ||
-    (async () => {
-      if (!store || typeof store.getSetting !== "function" || !store.isConfigured()) {
-        return DEFAULT_MASTER1_TH;
-      }
-      try {
-        const raw = await store.getSetting("master1_th");
-        const parsed = Number(raw);
-        return Number.isInteger(parsed) && parsed >= 8 && parsed <= 30
-          ? parsed
-          : DEFAULT_MASTER1_TH;
-      } catch {
-        return DEFAULT_MASTER1_TH;
-      }
-    });
+    deps.getMaster1Th || (() => readMaster1ThSetting(store));
 
   const ADD_USAGE = [
     "Usage: !addclan <tag or link> [<tag or link> ...]",
@@ -290,6 +276,22 @@ function createClansHandler(deps = {}) {
     const ordered = sortClansForDisplay(listedClans, getLeagueForTag);
     const master1Th = await getMaster1Th();
     const cwlMonth = getCwlMonth(nowFn());
+
+    const stateByTag = new Map();
+    if (typeof store.getClanStatesForMonth === "function") {
+      try {
+        const states = await store.getClanStatesForMonth(cwlMonth);
+        for (const stateRow of states) {
+          stateByTag.set(stateRow.tag, stateRow);
+        }
+      } catch (err) {
+        if (err instanceof StoreUnavailableError) {
+          return "The clan list is not available right now.";
+        }
+        throw err;
+      }
+    }
+
     const lines = ["Nations CWL clans:"];
     let oldestFetchedAt = 0;
 
@@ -312,6 +314,7 @@ function createClansHandler(deps = {}) {
       const state = evaluateBasicClanState(cached.clan, spotsInfo, {
         cwlGroup: cached.cwlGroup || null,
         cwlMonth,
+        clanState: stateByTag.get(listed.tag) || null,
       });
 
       if (state === "Open") {
