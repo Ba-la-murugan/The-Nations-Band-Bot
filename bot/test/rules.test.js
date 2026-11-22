@@ -5,6 +5,9 @@ const {
   formatLeagueLabel,
   getCountedMembers,
   calculateSpots,
+  getCwlMonth,
+  evaluateGameCwlState,
+  evaluateBasicClanState,
 } = require("../src/cwl/rules");
 const { loadCommandsFile } = require("../src/config");
 
@@ -114,4 +117,50 @@ test("getLeagueSpots uses default 30 for other leagues and protects Object proto
   assert.equal(otherClan.spots, 30);
   assert.equal(otherClan.filled, 1);
   assert.equal(otherClan.open, 29);
+});
+
+test("getCwlMonth shifts UTC calendar date by 5 days across month, year, and leap boundaries", () => {
+  assert.equal(getCwlMonth(Date.UTC(2026, 9, 31, 0, 0, 0)), "2026-11");
+  assert.equal(getCwlMonth(Date.UTC(2026, 10, 1, 12, 0, 0)), "2026-11");
+  assert.equal(getCwlMonth(Date.UTC(2026, 10, 25, 23, 59, 59)), "2026-11");
+  assert.equal(getCwlMonth(Date.UTC(2026, 10, 26, 0, 0, 0)), "2026-12");
+  assert.equal(getCwlMonth(Date.UTC(2026, 11, 27, 18, 0, 0)), "2027-01");
+  assert.equal(getCwlMonth(Date.UTC(2024, 1, 24, 12, 0, 0)), "2024-02");
+  assert.equal(getCwlMonth(Date.UTC(2026, 1, 24, 12, 0, 0)), "2026-03");
+  assert.throws(() => getCwlMonth(NaN), TypeError);
+  assert.throws(() => getCwlMonth("2026-11-01"), TypeError);
+});
+
+test("evaluateGameCwlState and evaluateBasicClanState handle CWL group states and season mismatches", () => {
+  assert.equal(evaluateGameCwlState({ state: "preparation", season: "2026-11" }, "2026-11"), "CWL started");
+  assert.equal(evaluateGameCwlState({ state: "inWar", season: "2026-11" }, "2026-11"), "CWL started");
+  assert.equal(evaluateGameCwlState({ state: "ended", season: "2026-11" }, "2026-11"), "CWL finished");
+  assert.equal(evaluateGameCwlState({ state: "inWar", season: "2026-10" }, "2026-11"), null);
+  assert.equal(evaluateGameCwlState({ state: "notInWar", season: "2026-11" }, "2026-11"), null);
+  assert.equal(evaluateGameCwlState(null, "2026-11"), null);
+
+  // Matching season game CWL state overrides Full / Not open yet; missing clan data stays no data right now
+  assert.equal(
+    evaluateBasicClanState(
+      { type: "closed" },
+      { isFull: true },
+      { cwlGroup: { state: "inWar", season: "2026-11" }, cwlMonth: "2026-11" }
+    ),
+    "CWL started"
+  );
+  assert.equal(
+    evaluateBasicClanState(
+      { type: "open" },
+      { isFull: false },
+      { cwlGroup: { state: "ended", season: "2026-11" }, cwlMonth: "2026-11" }
+    ),
+    "CWL finished"
+  );
+  assert.equal(
+    evaluateBasicClanState(null, null, {
+      cwlGroup: { state: "inWar", season: "2026-11" },
+      cwlMonth: "2026-11",
+    }),
+    "no data right now"
+  );
 });

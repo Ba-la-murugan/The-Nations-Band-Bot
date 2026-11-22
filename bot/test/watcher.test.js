@@ -47,6 +47,7 @@ test("watcher refreshes clans, keeps older data on failure, prunes removed clans
     { tag: "#2UVCJ890", name: "Clan B", addedBy: 1001, addedAt: 200 },
   ];
   let failSecond = false;
+  let failGroupFirst = false;
 
   const store = {
     isConfigured: () => true,
@@ -70,6 +71,15 @@ test("watcher refreshes clans, keeps older data on failure, prunes removed clans
         members: makeMembers(5, 18),
       };
     },
+    async getCwlGroup(tag) {
+      if (tag === "#2PYLQGRJ") {
+        if (failGroupFirst) {
+          throw new ClashApiError("proxy error");
+        }
+        return { state: "inWar", season: "2026-12" };
+      }
+      return null;
+    },
   };
 
   const watcher = createWatcher({
@@ -81,21 +91,31 @@ test("watcher refreshes clans, keeps older data on failure, prunes removed clans
 
   await watcher.refreshOnce();
   assert.equal(watcher.getCachedClan("#2PYLQGRJ").fetchedAt, 10000);
+  assert.deepEqual(watcher.getCachedClan("#2PYLQGRJ").cwlGroup, { state: "inWar", season: "2026-12" });
+  assert.equal(watcher.getCachedClan("#2UVCJ890").fetchedAt, 10000);
+  assert.equal(watcher.getCachedClan("#2UVCJ890").cwlGroup, null);
+  assert.deepEqual(watcher.getGameDataOldestAt(), { configured: true, oldestAt: 10000 });
+
+  // Failed read for Clan B or failed CWL group read for Clan A keeps older data
+  clock = 20000;
+  failSecond = true;
+  failGroupFirst = true;
+  await watcher.refreshOnce();
+  assert.equal(watcher.getCachedClan("#2PYLQGRJ").fetchedAt, 10000);
+  assert.deepEqual(watcher.getCachedClan("#2PYLQGRJ").cwlGroup, { state: "inWar", season: "2026-12" });
   assert.equal(watcher.getCachedClan("#2UVCJ890").fetchedAt, 10000);
   assert.deepEqual(watcher.getGameDataOldestAt(), { configured: true, oldestAt: 10000 });
 
-  // Failed read for Clan B keeps older 10000 timestamp while Clan A updates to 20000
-  clock = 20000;
-  failSecond = true;
+  // Recovering CWL group on Clan A updates fetchedAt to 30000
+  clock = 30000;
+  failGroupFirst = false;
   await watcher.refreshOnce();
-  assert.equal(watcher.getCachedClan("#2PYLQGRJ").fetchedAt, 20000);
-  assert.equal(watcher.getCachedClan("#2UVCJ890").fetchedAt, 10000);
-  assert.deepEqual(watcher.getGameDataOldestAt(), { configured: true, oldestAt: 10000 });
+  assert.equal(watcher.getCachedClan("#2PYLQGRJ").fetchedAt, 30000);
 
   // DB outage skips without crashing or wiping cached data
   dbDown = true;
   await watcher.refreshOnce();
-  assert.equal(watcher.getCachedClan("#2PYLQGRJ").fetchedAt, 20000);
+  assert.equal(watcher.getCachedClan("#2PYLQGRJ").fetchedAt, 30000);
 
   // Removing a clan prunes its cache entry on next refresh
   dbDown = false;
@@ -104,8 +124,8 @@ test("watcher refreshes clans, keeps older data on failure, prunes removed clans
   assert.equal(watcher.getCachedClan("#2UVCJ890"), null);
 });
 
-test("!cwlclans orders by league, enforces link-only-for-Open, sanitizes names, shows stale age, and never calls clash", async () => {
-  const baseTime = Date.UTC(2026, 11, 2, 6, 0, 0);
+test("!cwlclans orders by league, enforces link-only-for-Open, renders CWL game states, and never calls clash", async () => {
+  const baseTime = Date.UTC(2026, 11, 2, 6, 0, 0); // CWL month = "2026-12"
   let clock = baseTime + 2 * 60 * 1000;
   let dbDown = false;
   let listed = [];
@@ -123,6 +143,7 @@ test("!cwlclans orders by league, enforces link-only-for-Open, sanitizes names, 
           warLeague: "Master League I",
           members: makeMembers(10, 18),
         },
+        cwlGroup: { state: "inWar", season: "2026-11" }, // stale previous month ignored
       },
     ],
     [
@@ -136,6 +157,7 @@ test("!cwlclans orders by league, enforces link-only-for-Open, sanitizes names, 
           warLeague: "Master League I",
           members: makeMembers(15, 18),
         },
+        cwlGroup: null,
       },
     ],
     [
@@ -149,6 +171,35 @@ test("!cwlclans orders by league, enforces link-only-for-Open, sanitizes names, 
           warLeague: "Master League II",
           members: makeMembers(4, 15),
         },
+        cwlGroup: null,
+      },
+    ],
+    [
+      "#9PYLQGRJ",
+      {
+        fetchedAt: baseTime + 60000,
+        clan: {
+          tag: "#9PYLQGRJ",
+          name: "Clan Started",
+          type: "open",
+          warLeague: "Master League II",
+          members: makeMembers(4, 15),
+        },
+        cwlGroup: { state: "inWar", season: "2026-12" },
+      },
+    ],
+    [
+      "#9UVCJ890",
+      {
+        fetchedAt: baseTime + 60000,
+        clan: {
+          tag: "#9UVCJ890",
+          name: "Clan Finished",
+          type: "closed",
+          warLeague: "Master League III",
+          members: makeMembers(4, 15),
+        },
+        cwlGroup: { state: "ended", season: "2026-12" },
       },
     ],
   ]);
@@ -193,6 +244,8 @@ test("!cwlclans orders by league, enforces link-only-for-Open, sanitizes names, 
     { tag: "#8PQLY029", name: "Clan Closed", addedBy: 1001, addedAt: 100 },
     { tag: "#2PYLQGRJ", name: "Clan Open", addedBy: 1001, addedAt: 200 },
     { tag: "#2UVCJ890", name: "Clan Full", addedBy: 1001, addedAt: 300 },
+    { tag: "#9PYLQGRJ", name: "Clan Started", addedBy: 1001, addedAt: 350 },
+    { tag: "#9UVCJ890", name: "Clan Finished", addedBy: 1001, addedAt: 375 },
     { tag: "#9PQLY029", name: "Clan Missing", addedBy: 1001, addedAt: 400 },
   ];
 
@@ -207,9 +260,12 @@ test("!cwlclans orders by league, enforces link-only-for-Open, sanitizes names, 
   assert.equal(lines[2], "https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ");
   assert.equal(lines[3], "2. Clan Full (Master 1): Full");
   assert.equal(lines[4], "3. Clan Closed (Master 2): Not open yet");
-  assert.equal(lines[5], "4. Clan Missing: no data right now");
+  assert.equal(lines[5], "4. Clan Started (Master 2): CWL started. Join only for your attacks.");
+  assert.equal(lines[6], "5. Clan Finished (Master 3): CWL finished");
+  assert.equal(lines[7], "6. Clan Missing: no data right now");
   assert.equal(freshReply.includes("Data from"), false);
   assert.equal(freshReply.includes("2UVCJ890"), false);
+  assert.equal(freshReply.includes("9PYLQGRJ"), false);
 
   // Older than 5 minutes appends "Data from <time> IST"
   clock = baseTime + 6 * 60 * 1000;
