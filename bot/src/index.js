@@ -26,7 +26,14 @@ function createApp(deps = {}) {
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
   const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
   const watcher =
-    deps.watcher || createWatcher({ store, clash, logger, now: nowFn });
+    deps.watcher ||
+    createWatcher({
+      store,
+      clash,
+      logger,
+      now: nowFn,
+      leagueSpots: commands.leagueSpots,
+    });
   const clansHandler =
     deps.clansHandler ||
     createClansHandler({
