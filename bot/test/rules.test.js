@@ -8,6 +8,8 @@ const {
   getCwlMonth,
   getPruneCutoffMonth,
   evaluateGameCwlState,
+  hasDescriptionStarted,
+  evaluateClanState,
   evaluateBasicClanState,
 } = require("../src/cwl/rules");
 const { loadCommandsFile } = require("../src/config");
@@ -222,4 +224,102 @@ test("evaluateBasicClanState respects monthly lock when members leave and clears
   // Prune cutoff removes CWL months >60 days after ending
   assert.equal(getPruneCutoffMonth(Date.UTC(2027, 0, 29, 0, 0)), "2026-11");
   assert.equal(getPruneCutoffMonth(Date.UTC(2027, 0, 30, 0, 0)), "2026-12");
+});
+
+test("hasDescriptionStarted and evaluateClanState enforce full SPECS S7 priority order", () => {
+  // Description rule edge cases
+  assert.equal(hasDescriptionStarted({ description: "Nations CWL ... started" }), true);
+  assert.equal(hasDescriptionStarted({ description: "NOT STARTED yet" }), false);
+  assert.equal(hasDescriptionStarted({ description: "" }), false);
+  assert.equal(hasDescriptionStarted({}), false);
+
+  const month = "2026-11";
+
+  // 1. Admin "started" beats everything, even missing clan data and "not started" description
+  assert.equal(
+    evaluateClanState(null, null, {
+      cwlMonth: month,
+      clanState: { cwlMonth: month, adminMark: "started" },
+    }),
+    "CWL started"
+  );
+
+  // Admin "not_started" skips both game CWL group (step 2) and description (step 3), falling to lock/Full/Open
+  assert.equal(
+    evaluateClanState(
+      { type: "open", description: "Nations CWL started!" },
+      { isFull: false },
+      {
+        cwlMonth: month,
+        clanState: { cwlMonth: month, adminMark: "not_started" },
+        cwlGroup: { state: "inWar", season: month },
+      }
+    ),
+    "Open"
+  );
+  assert.equal(
+    evaluateClanState(
+      { type: "closed", description: "Nations CWL started!" },
+      { isFull: true },
+      {
+        cwlMonth: month,
+        clanState: { cwlMonth: month, adminMark: "not_started" },
+        cwlGroup: { state: "ended", season: month },
+      }
+    ),
+    "Full"
+  );
+  assert.equal(
+    evaluateClanState(null, null, {
+      cwlMonth: month,
+      clanState: { cwlMonth: month, adminMark: "not_started" },
+    }),
+    "no data right now"
+  );
+
+  // 2. Game "CWL finished" beats description with "started"
+  assert.equal(
+    evaluateClanState(
+      { type: "open", description: "Nations CWL started" },
+      { isFull: false },
+      { cwlMonth: month, cwlGroup: { state: "ended", season: month } }
+    ),
+    "CWL finished"
+  );
+
+  // 3. Description "started" beats Full lock and Not open yet, while "NOT STARTED yet" does not
+  assert.equal(
+    evaluateClanState(
+      { type: "closed", description: "Nations CWL started" },
+      { isFull: true },
+      { cwlMonth: month, clanState: { cwlMonth: month, lockedAt: 1000 } }
+    ),
+    "CWL started"
+  );
+  assert.equal(
+    evaluateClanState(
+      { type: "closed", description: "NOT STARTED yet" },
+      { isFull: false },
+      { cwlMonth: month }
+    ),
+    "Not open yet"
+  );
+
+  // 4-6. Full beats Not open yet; another season's mark/group is ignored
+  assert.equal(
+    evaluateClanState({ type: "closed" }, { isFull: true }, { cwlMonth: month }),
+    "Full"
+  );
+  assert.equal(
+    evaluateClanState(
+      { type: "open" },
+      { isFull: false },
+      {
+        cwlMonth: month,
+        clanState: { cwlMonth: "2026-10", adminMark: "started" },
+        cwlGroup: { state: "inWar", season: "2026-10" },
+      }
+    ),
+    "Open"
+  );
 });

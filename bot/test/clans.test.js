@@ -57,6 +57,36 @@ function makeFakeStore(initialClans = []) {
       }
       return tags;
     },
+    async getClanStatesForMonth(cwlMonth) {
+      if (failReads) throw new StoreUnavailableError();
+      const rows = [];
+      for (const row of clanStates.values()) {
+        if (row.cwlMonth === cwlMonth) rows.push({ ...row });
+      }
+      return rows;
+    },
+    async setClanMarks(tags, cwlMonth, mark, adminUserNo, nowMs = 1000) {
+      if (failWrites) throw new StoreUnavailableError();
+      for (const tag of tags) {
+        const prev = clanStates.get(tag) || {
+          tag,
+          cwlMonth,
+          lockedAt: null,
+          fullAlertSentAt: null,
+          adminMark: null,
+          markedBy: null,
+          markedAt: null,
+        };
+        clanStates.set(tag, {
+          ...prev,
+          cwlMonth,
+          adminMark: mark,
+          markedBy: adminUserNo,
+          markedAt: nowMs,
+        });
+      }
+      return tags;
+    },
   };
 }
 
@@ -240,4 +270,129 @@ test("!addclan and !removeclan report store failure cleanly and non-admins are r
   assert.equal(replies[1], "Unavailable command. Use !help for list of commands.");
   assert.equal(clashCalled, false);
   assert.equal(store.clans.length, 1);
+});
+
+test("!cwlstarted and !cwlnotstarted validate targets, update state immediately, and refuse non-admins", async () => {
+  const clock = Date.UTC(2026, 10, 5, 10, 0, 0); // CWL month = "2026-11"
+  const store = makeFakeStore([
+    { tag: "#2PYLQGRJ", name: "Clan M2", addedBy: 1001, addedAt: 100 },
+    { tag: "#2UVCJ890", name: "Clan M1", addedBy: 1001, addedAt: 200 },
+    { tag: "#8PQLY029", name: "Clan NoCache", addedBy: 1001, addedAt: 300 },
+  ]);
+
+  const cachedMap = new Map([
+    [
+      "#2UVCJ890",
+      {
+        fetchedAt: clock,
+        clan: {
+          tag: "#2UVCJ890",
+          name: "Clan M1",
+          type: "closed",
+          description: "Welcome! CWL not started yet.",
+          warLeague: "Master League I",
+          members: [],
+        },
+        cwlGroup: null,
+      },
+    ],
+    [
+      "#2PYLQGRJ",
+      {
+        fetchedAt: clock,
+        clan: {
+          tag: "#2PYLQGRJ",
+          name: "Clan M2",
+          type: "open",
+          description: "Nations CWL started!",
+          warLeague: "Master League II",
+          members: [],
+        },
+        cwlGroup: null,
+      },
+    ],
+  ]);
+
+  const handler = createClansHandler({
+    store,
+    clash: {},
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: loadCommandsFile().leagueSpots,
+    getCachedClan: (tag) => cachedMap.get(tag) || null,
+  });
+
+  // Missing args -> usage
+  assert.ok((await handler.handleCwlStarted({ argsText: "", userNo: 1001 })).includes("Usage: !cwlstarted"));
+  assert.ok(
+    (await handler.handleCwlNotStarted({ argsText: "", userNo: 1001 })).includes("Usage: !cwlnotstarted")
+  );
+
+  // One bad target refuses all and saves nothing
+  const badMark = await handler.handleCwlStarted({ argsText: "1 99", userNo: 1001 });
+  assert.ok(badMark.includes("Nothing was saved"));
+  assert.equal(store.clanStates.size, 0);
+
+  // Mark #1 (Clan M1) and #3 (Clan NoCache) as started, and #2 (Clan M2) as not started (overriding description)
+  const startedReply = await handler.handleCwlStarted({ argsText: "1 #8pqlY029", userNo: 1001 });
+  assert.equal(startedReply, "Marked as started: Clan M1\nMarked as started: Clan NoCache");
+  const notStartedReply = await handler.handleCwlNotStarted({ argsText: "2", userNo: 1001 });
+  assert.equal(notStartedReply, "Marked as not started: Clan M2");
+
+  const cwlReply = await handler.handleCwlClans();
+  const lines = cwlReply.split("\n");
+  assert.equal(lines[1], "1. Clan M1 (Master 1): CWL started. Join only for your attacks.");
+  assert.equal(lines[2], "2. Clan M2 (Master 2): Open, 0/30 filled, 30 spots open");
+  assert.equal(lines[3], "https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ");
+  assert.equal(lines[4], "3. Clan NoCache: CWL started. Join only for your attacks.");
+
+  // Newer mark replaces older mark (flip Clan M1 from started -> not started)
+  await handler.handleCwlNotStarted({ argsText: "1", userNo: 1001 });
+  assert.equal(store.clanStates.get("#2UVCJ890").adminMark, "not_started");
+  const flippedReply = await handler.handleCwlClans();
+  assert.ok(flippedReply.includes("1. Clan M1 (Master 1): Not open yet"));
+
+  // DB write failure refuses cleanly
+  store.setFailWrites(true);
+  assert.ok(
+    (await handler.handleCwlStarted({ argsText: "1", userNo: 1001 })).includes("Nothing was saved")
+  );
+  store.setFailWrites(false);
+
+  // Non-admin end-to-end refusal via createApp
+  class FakeSocket extends EventEmitter {
+    static OPEN = 1;
+    send() {}
+    close() {}
+  }
+  const config = Object.freeze({
+    ...validateEnv({
+      AUTH_TOKEN: "secret-tok",
+      BOT_USER_NO: "9999",
+      CHANNEL_IDS: "C-test1",
+      ADMIN_USER_NOS: "1001",
+    }),
+    PORT: 0,
+  });
+  const app = createApp({
+    loadedConfig: { config, commands: loadCommandsFile() },
+    logger: silentLogger(),
+    WebSocket: FakeSocket,
+    store,
+    clash: {},
+    now: () => clock,
+  });
+  const nonAdminReplies = [];
+  await app.router.handleMessage(
+    { type: "chat", channelId: "C-test1", userNo: 2002, text: "!cwlstarted 2", msgTid: "ms1" },
+    (_c, text) => nonAdminReplies.push(text)
+  );
+  await app.router.handleMessage(
+    { type: "chat", channelId: "C-test1", userNo: 2002, text: "!cwlnotstarted 1", msgTid: "ms2" },
+    (_c, text) => nonAdminReplies.push(text)
+  );
+  assert.equal(nonAdminReplies[0], "Unavailable command. Use !help for list of commands.");
+  assert.equal(nonAdminReplies[1], "Unavailable command. Use !help for list of commands.");
+  assert.equal(store.clanStates.get("#2PYLQGRJ").adminMark, "not_started");
+  assert.equal(store.clanStates.get("#2UVCJ890").adminMark, "not_started");
 });
