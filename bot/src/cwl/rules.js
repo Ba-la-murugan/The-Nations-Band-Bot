@@ -106,18 +106,49 @@ function evaluateGameCwlState(cwlGroup, cwlMonth) {
   return null;
 }
 
-function evaluateBasicClanState(clanData, spotsInfo, options = {}) {
-  if (!clanData || !spotsInfo) return "no data right now";
-  const cwlMonth = options && typeof options.cwlMonth === "string" ? options.cwlMonth : null;
-  if (cwlMonth) {
-    const gameState = evaluateGameCwlState(options.cwlGroup || null, cwlMonth);
-    if (gameState) return gameState;
-  }
+/** Returns true when clan description indicates CWL started (and not "not started"). */
+function hasDescriptionStarted(clanData) {
+  if (!clanData || typeof clanData.description !== "string") return false;
+  const desc = clanData.description.toLowerCase();
+  return desc.includes("started") && !desc.includes("not started");
+}
 
+/**
+ * Evaluates the full CWL state order for a clan (SPECS S7):
+ * 1. Admin mark for this CWL month ("started" -> "CWL started"; "not_started" skips steps 2 and 3)
+ * 2. Game CWL group for this CWL month ("CWL started" / "CWL finished")
+ * 3. Clan description ("started" without "not started" -> "CWL started")
+ * 4. Monthly lock or counted members >= spots ("Full")
+ * 5. Closed / Invite only ("Not open yet")
+ * 6. Otherwise ("Open")
+ * Missing game data returns "no data right now" unless step 1 gives "CWL started".
+ */
+function evaluateClanState(clanData, spotsInfo, options = {}) {
+  const cwlMonth = options && typeof options.cwlMonth === "string" ? options.cwlMonth : null;
   const stateMatchesMonth =
     options &&
     options.clanState &&
     (!options.clanState.cwlMonth || !cwlMonth || options.clanState.cwlMonth === cwlMonth);
+  const adminMark = stateMatchesMonth ? options.clanState.adminMark : null;
+
+  if (adminMark === "started") {
+    return "CWL started";
+  }
+
+  if (!clanData || !spotsInfo) {
+    return "no data right now";
+  }
+
+  if (adminMark !== "not_started") {
+    if (cwlMonth) {
+      const gameState = evaluateGameCwlState(options.cwlGroup || null, cwlMonth);
+      if (gameState) return gameState;
+    }
+    if (hasDescriptionStarted(clanData)) {
+      return "CWL started";
+    }
+  }
+
   const locked = Boolean(
     (stateMatchesMonth && options.clanState.lockedAt > 0) || (options && options.isLocked)
   );
@@ -139,5 +170,7 @@ module.exports = {
   getCwlMonth,
   getPruneCutoffMonth,
   evaluateGameCwlState,
-  evaluateBasicClanState,
+  hasDescriptionStarted,
+  evaluateClanState,
+  evaluateBasicClanState: evaluateClanState,
 };
