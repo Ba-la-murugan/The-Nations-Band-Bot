@@ -72,6 +72,8 @@ function createApp(deps = {}) {
       addclan: clansHandler.handleAddClan,
       removeclan: clansHandler.handleRemoveClan,
       cwlclans: clansHandler.handleCwlClans,
+      cwlstarted: clansHandler.handleCwlStarted,
+      cwlnotstarted: clansHandler.handleCwlNotStarted,
       ...(deps.handlers || {}),
     },
   });
