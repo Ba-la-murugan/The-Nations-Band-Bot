@@ -6,6 +6,12 @@ const DEFAULT_FALLBACK_SPOTS = 30;
 const MASTER_LEAGUE_1 = "Master League I";
 const CWL_MONTH_OFFSET_DAYS = 5;
 const PRUNE_RETENTION_DAYS = 60;
+const CONTROL_CHARS_RE = /[\r\n\u0000-\u001f\u007f]/g;
+
+function sanitizeClanDisplayName(name) {
+  if (typeof name !== "string") return "";
+  return name.replace(CONTROL_CHARS_RE, " ").trim().slice(0, 40).trim();
+}
 
 const SHORT_LEAGUE_LABELS = Object.freeze({
   "Master League I": "Master 1",
@@ -162,6 +168,7 @@ function evaluateClanState(clanData, spotsInfo, options = {}) {
 module.exports = {
   DEFAULT_MASTER1_TH,
   MASTER_LEAGUE_1,
+  sanitizeClanDisplayName,
   isLeadershipRole,
   getLeagueSpots,
   formatLeagueLabel,
