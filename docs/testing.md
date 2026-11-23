@@ -23,12 +23,12 @@ npm --prefix bot test
 | File | Tests | What it verifies |
 |---|---|---|
 | `clash.test.js` | 4 | Tag normalization, fixed proxy URL + `Bearer` key, minimal field extraction, `404`/`notInWar` handling, `10s` timeout, bad shape/HTTP/JSON rejection, token non-leakage |
-| `clans.test.js` | 4 | Tag/link extraction without opening links, `!addclan` validation/duplicates/20-clan cap, `!removeclan` pre-removal index resolution + state cascade, store outage + non-admin refusal |
+| `clans.test.js` | 5 | Tag/link extraction without opening links, `!addclan` validation/duplicates/20-clan cap, `!removeclan` pre-removal index resolution + state cascade, `!cwlstarted` / `!cwlnotstarted` target validation + mark overrides, store outage + non-admin refusal |
 | `config.test.js` | 3 | `validateEnv` required/optional rules, Phase 2 gates, `ALERT_CHANNEL_ID` subset rule, `validateCommandsConfig` |
 | `health.test.js` | 5 | IST timestamp and duration formatters, `/live`, `/`, `405`, `404`, `/health` 10-minute thresholds, `!status`, `createApp` HTTP startup |
 | `logger.test.js` | 3 | Raw, URL-encoded, JSON-escaped secret redaction, `Bearer`/`sid`/`authTokenValue` masking, newline/control-char stripping, `LOG_LEVEL` filtering |
 | `router.test.js` | 7 | `bot/content/commands.json` startup validation, `!`/`;` command recognition, ignored inputs, public replies, `!links`/`!th` sorting and errors, unknown commands, non-admin refusal on every admin command |
-| `rules.test.js` | 6 | Master 1 / Master 2 / Master 3 / fallback spot counting, Leader/Co-Leader exclusion, Master 1 Town Hall filter (`18`/`19`), overflow capping, CWL month calculation (`UTC + 5 days`), monthly locks & 60-day prune cutoff, and CWL group state / season filtering |
+| `rules.test.js` | 7 | Master 1 / Master 2 / Master 3 / fallback spot counting, Leader/Co-Leader exclusion, Master 1 Town Hall filter (`18`/`19`), overflow capping, CWL month calculation (`UTC + 5 days`), monthly locks & 60-day prune cutoff, description rule, and full 6-step clan state priority order |
 | `store.test.js` | 5 | D1 schema initialization, clan CRUD + `clan_state` cascade, lock/alert idempotency, text/setting overrides, audit log without text bodies, parameterized REST requests, outages/timeouts/recovery, secret non-leakage |
 | `watcher.test.js` | 5 | Basic clan states, 2-minute watcher refresh (clan + CWL group) + stale cache retention + pruning, monthly lock idempotency across restarts & month rollover, `!cwlclans` ordering/link-only-for-Open/CWL started & finished/staleness/outage behavior, `createApp` lifecycle |
 | `ws.test.js` | 11 | Frame decoding (keepalives, `10100` auth, `93001` & legacy `29001` chats, `>64 KB` / `>10,000` char guards, log sanitization), encoders, browser headers, refused login + 3-fast-fail lockout, cooldown/cap/spacing/echo, async error isolation |
@@ -36,9 +36,9 @@ npm --prefix bot test
 ### Expected passing output
 
 ```text
-ℹ tests 53
+ℹ tests 55
 ℹ suites 0
-ℹ pass 53
+ℹ pass 55
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

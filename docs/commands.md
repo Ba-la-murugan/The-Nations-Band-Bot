@@ -132,8 +132,8 @@ Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
 | `!status` | `!status` | Shows per-channel connection state, uptime, last login failure, database status, and game data age (in IST) | Active |
 | `!addclan` | `!addclan <clan> [...]` | Adds CWL clans by tag or Clash link (max 20) | Active |
 | `!removeclan` | `!removeclan <clan> [...]` | Removes CWL clans by list number or tag | Active |
-| `!cwlstarted` | `!cwlstarted <clan> [...]` | Marks clan(s) as CWL started for the current CWL month | Stubbed (`cwlstarted is not set up yet.`) |
-| `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Stubbed (`cwlnotstarted is not set up yet.`) |
+| `!cwlstarted` | `!cwlstarted <clan> [...]` | Marks clan(s) as CWL started for the current CWL month | Active |
+| `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Active |
 | `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Stubbed (`cwlth is not set up yet.`) |
 | `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Stubbed (`settext is not set up yet.`) |
 | `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Stubbed (`setlink is not set up yet.`) |
@@ -179,6 +179,16 @@ Resolves every item against the current list order before removing anything, del
 Removed: Example Clan
 ```
 
+#### `!cwlstarted` and `!cwlnotstarted <number or tag> [...]`
+Marks one or more listed clans (resolved by current `!cwlclans` number, tag, or Clash link) for the current CWL month in `clan_state` and logs the admin change:
+```text
+Marked as started: Example Clan
+```
+```text
+Marked as not started: Example Clan
+```
+A newer mark replaces the older one for that CWL month and takes effect immediately in `!cwlclans`.
+
 Possible per-chat states reported by `!status`:
 - `connected` — WebSocket is open and authenticated with a session ID (`sid`).
 - `reconnecting` — Socket is closed/connecting and backoff reconnect is scheduled.
@@ -208,11 +218,15 @@ Counted members include every member in the clan **except**:
 
 ---
 
-## CWL month and game states (`cwl/rules.js`)
+## CWL month and clan states (`cwl/rules.js`)
 
 - **CWL month (`YYYY-MM`):** calculated from the UTC calendar date **5 days after the current time** (so October 31 already resolves to November, and November 26 already resolves to December).
-- **Game CWL group state:** only a CWL group whose `season` matches the current CWL month counts:
-  - `preparation` or `inWar` -> `CWL started` (displayed in `!cwlclans` as `CWL started. Join only for your attacks.`).
-  - `ended` -> `CWL finished`.
-  - Any other season, `notInWar`, or `404` -> ignored, falling back to the monthly lock / `Full` / `Not open yet` / `Open`.
-- **Monthly lock (`cwl/watcher.js`):** when the 2-minute poll sees a listed clan reach its spots (`countedMembers >= spots`), it saves a lock in `clan_state` for the current CWL month. Once locked, the clan stays `Full` for that CWL month across restarts even after members leave, resets automatically when the next CWL month begins, and old `clan_state` rows are pruned 60 days after ending.
+- **Full state priority order (first match wins):**
+  1. **Admin mark for this CWL month:** `started` gives `CWL started` (even if game data is currently missing). `not_started` skips steps 2 and 3.
+  2. **Game CWL group (matching current CWL month):** `preparation` or `inWar` gives `CWL started`; `ended` gives `CWL finished`. Other seasons, `notInWar`, or `404` are ignored.
+  3. **Clan description:** case-insensitive description contains `started` and does not contain `not started` -> `CWL started`.
+  4. **Monthly lock or capacity:** locked for the current CWL month (kept across restarts even if members leave) or `countedMembers >= spots` -> `Full`.
+  5. **Join type:** `closed` or `inviteOnly` -> `Not open yet`.
+  6. **Default:** `Open`.
+  *(If cached clan data is missing and step 1 did not set `started`, the clan shows `no data right now`.)*
+- **Monthly lock (`cwl/watcher.js`):** when the 2-minute poll sees a listed clan reach its spots (`countedMembers >= spots`), it saves a lock in `clan_state` for the current CWL month. Locks reset automatically when the next CWL month begins, and old `clan_state` rows are pruned 60 days after ending.
