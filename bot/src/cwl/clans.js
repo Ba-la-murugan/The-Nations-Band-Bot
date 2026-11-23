@@ -5,8 +5,9 @@ const { StoreUnavailableError } = require("../store");
 const { formatIst } = require("../health");
 const {
   getCwlMonth,
+  formatLeagueLabel,
   calculateSpots,
-  evaluateBasicClanState,
+  evaluateClanState,
 } = require("./rules");
 const { readMaster1ThSetting } = require("./watcher");
 
@@ -194,11 +195,23 @@ function createClansHandler(deps = {}) {
       .join("\n");
   }
 
-  async function handleRemoveClan({ argsText, userNo }) {
+  const STARTED_USAGE = [
+    "Usage: !cwlstarted <number or tag> [<number or tag> ...]",
+    "Example: !cwlstarted 1 #2PYLQGRJ",
+  ].join("\n");
+
+  const NOT_STARTED_USAGE = [
+    "Usage: !cwlnotstarted <number or tag> [<number or tag> ...]",
+    "Example: !cwlnotstarted 1 #2PYLQGRJ",
+  ].join("\n");
+
+  async function resolveListedTargets(argsText, { usageText, limitVerb, failurePrefix }) {
     const tokens = tokenizeArgs(argsText);
-    if (tokens.length === 0) return REMOVE_USAGE;
+    if (tokens.length === 0) return { error: usageText };
     if (tokens.length > MAX_TOKENS_PER_CMD) {
-      return `Cannot remove more than ${MAX_TOKENS_PER_CMD} clans at once. Nothing was removed.`;
+      return {
+        error: `Cannot ${limitVerb} more than ${MAX_TOKENS_PER_CMD} clans at once. ${failurePrefix}`,
+      };
     }
 
     let existingClans;
@@ -206,7 +219,7 @@ function createClansHandler(deps = {}) {
       existingClans = await store.listClans();
     } catch (err) {
       if (err instanceof StoreUnavailableError) {
-        return "Nothing was removed: database is not available right now.";
+        return { error: `${failurePrefix.replace(/\.$/, "")}: database is not available right now.` };
       }
       throw err;
     }
@@ -214,7 +227,7 @@ function createClansHandler(deps = {}) {
     const ordered = sortClansForDisplay(existingClans, getLeagueForTag);
     const byTag = new Map(ordered.map((clan) => [clan.tag, clan]));
 
-    // Resolve every token before removing anything so "2 3" matches pre-removal positions.
+    // Resolve every token before mutating anything so positions like "2 3" stay stable.
     const targets = [];
     const seenTags = new Set();
     for (const token of tokens) {
@@ -224,12 +237,14 @@ function createClansHandler(deps = {}) {
         if (Number.isSafeInteger(num) && num >= 1 && num <= ordered.length) {
           resolved = ordered[num - 1];
         } else {
-          return `Unknown clan number: ${token}. Nothing was removed.`;
+          return { error: `Unknown clan number: ${token}. ${failurePrefix}` };
         }
       } else {
         const tag = extractTagInput(token);
         if (!tag || !byTag.has(tag)) {
-          return `Unknown clan: ${sanitizeDisplayName(token) || "invalid"}. Nothing was removed.`;
+          return {
+            error: `Unknown clan: ${sanitizeDisplayName(token) || "invalid"}. ${failurePrefix}`,
+          };
         }
         resolved = byTag.get(tag);
       }
@@ -239,6 +254,18 @@ function createClansHandler(deps = {}) {
         targets.push(resolved);
       }
     }
+
+    return { targets };
+  }
+
+  async function handleRemoveClan({ argsText, userNo }) {
+    const resolved = await resolveListedTargets(argsText, {
+      usageText: REMOVE_USAGE,
+      limitVerb: "remove",
+      failurePrefix: "Nothing was removed.",
+    });
+    if (resolved.error) return resolved.error;
+    const { targets } = resolved;
 
     try {
       await store.removeClans(
@@ -256,6 +283,49 @@ function createClansHandler(deps = {}) {
     return targets
       .map((clan) => `Removed: ${sanitizeDisplayName(clan.name) || clan.tag}`)
       .join("\n");
+  }
+
+  async function markClans(mark, { argsText, userNo }) {
+    const isStarted = mark === "started";
+    const resolved = await resolveListedTargets(argsText, {
+      usageText: isStarted ? STARTED_USAGE : NOT_STARTED_USAGE,
+      limitVerb: "mark",
+      failurePrefix: "Nothing was saved.",
+    });
+    if (resolved.error) return resolved.error;
+    const { targets } = resolved;
+
+    const cwlMonth = getCwlMonth(nowFn());
+    try {
+      await store.setClanMarks(
+        targets.map((c) => c.tag),
+        cwlMonth,
+        mark,
+        userNo,
+        nowFn()
+      );
+      logger.info(
+        `Admin ${userNo} marked ${targets.length} CWL clan(s) as ${isStarted ? "started" : "not started"} for ${cwlMonth}.`
+      );
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return "Nothing was saved: database is not available right now.";
+      }
+      throw err;
+    }
+
+    const prefix = isStarted ? "Marked as started" : "Marked as not started";
+    return targets
+      .map((clan) => `${prefix}: ${sanitizeDisplayName(clan.name) || clan.tag}`)
+      .join("\n");
+  }
+
+  async function handleCwlStarted(payload) {
+    return markClans("started", payload);
+  }
+
+  async function handleCwlNotStarted(payload) {
+    return markClans("not_started", payload);
   }
 
   async function handleCwlClans() {
@@ -300,9 +370,19 @@ function createClansHandler(deps = {}) {
       const cached = getCachedClan(listed.tag);
       const displayName =
         sanitizeDisplayName((cached && cached.clan && cached.clan.name) || listed.name) || listed.tag;
+      const clanState = stateByTag.get(listed.tag) || null;
 
       if (!cached || !cached.clan) {
-        lines.push(`${i + 1}. ${displayName}: no data right now`);
+        const missingState = evaluateClanState(null, null, { cwlMonth, clanState });
+        if (missingState === "CWL started") {
+          const knownLeague = getLeagueForTag(listed.tag);
+          const leagueSuffix = knownLeague ? ` (${formatLeagueLabel(knownLeague)})` : "";
+          lines.push(
+            `${i + 1}. ${displayName}${leagueSuffix}: CWL started. Join only for your attacks.`
+          );
+        } else {
+          lines.push(`${i + 1}. ${displayName}: no data right now`);
+        }
         continue;
       }
 
@@ -311,10 +391,10 @@ function createClansHandler(deps = {}) {
       }
 
       const spotsInfo = calculateSpots(cached.clan, leagueSpots, master1Th);
-      const state = evaluateBasicClanState(cached.clan, spotsInfo, {
+      const state = evaluateClanState(cached.clan, spotsInfo, {
         cwlGroup: cached.cwlGroup || null,
         cwlMonth,
-        clanState: stateByTag.get(listed.tag) || null,
+        clanState,
       });
 
       if (state === "Open") {
@@ -341,6 +421,8 @@ function createClansHandler(deps = {}) {
   return {
     handleAddClan,
     handleRemoveClan,
+    handleCwlStarted,
+    handleCwlNotStarted,
     handleCwlClans,
   };
 }
