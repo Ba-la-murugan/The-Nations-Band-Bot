@@ -214,4 +214,5 @@ Counted members include every member in the clan **except**:
 - **Game CWL group state:** only a CWL group whose `season` matches the current CWL month counts:
   - `preparation` or `inWar` -> `CWL started` (displayed in `!cwlclans` as `CWL started. Join only for your attacks.`).
   - `ended` -> `CWL finished`.
-  - Any other season, `notInWar`, or `404` -> ignored, falling back to `Full` / `Not open yet` / `Open`.
+  - Any other season, `notInWar`, or `404` -> ignored, falling back to the monthly lock / `Full` / `Not open yet` / `Open`.
+- **Monthly lock (`cwl/watcher.js`):** when the 2-minute poll sees a listed clan reach its spots (`countedMembers >= spots`), it saves a lock in `clan_state` for the current CWL month. Once locked, the clan stays `Full` for that CWL month across restarts even after members leave, resets automatically when the next CWL month begins, and old `clan_state` rows are pruned 60 days after ending.
