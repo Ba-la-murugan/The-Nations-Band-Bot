@@ -4,6 +4,7 @@ const { normalizeTag, ClashApiError } = require("../clash");
 const { StoreUnavailableError } = require("../store");
 const { formatIst } = require("../health");
 const {
+  sanitizeClanDisplayName,
   getCwlMonth,
   formatLeagueLabel,
   calculateSpots,
@@ -15,7 +16,6 @@ const MAX_CLANS = 20;
 const MAX_TOKENS_PER_CMD = 20;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const DIGITS_RE = /^\d+$/;
-const CONTROL_CHARS_RE = /[\r\n\u0000-\u001f\u007f]/g;
 
 const LEAGUE_ORDER = Object.freeze({
   "Master League I": 1,
@@ -23,10 +23,7 @@ const LEAGUE_ORDER = Object.freeze({
   "Master League III": 3,
 });
 
-function sanitizeDisplayName(name) {
-  if (typeof name !== "string") return "";
-  return name.replace(CONTROL_CHARS_RE, " ").trim().slice(0, 40).trim();
-}
+const sanitizeDisplayName = sanitizeClanDisplayName;
 
 // Extracts a clan tag from either a raw tag (#2PYLQGRJ / 2pylqgrj) or a Clash link
 // (?tag=...). Never fetches or opens user-supplied URLs (SECURITY T6).
