@@ -25,6 +25,20 @@ function createApp(deps = {}) {
   const texts = createTexts(commands);
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
   const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
+  const connection = (deps.createConnection || createConnection)({
+    config,
+    logger,
+    now: nowFn,
+    WebSocket: deps.WebSocket,
+  });
+  const sendAlert =
+    deps.sendAlert || ((channelId, text) => connection.send(channelId, text));
+  const isAlertChannelConnected =
+    deps.isAlertChannelConnected ||
+    ((channelId) =>
+      connection
+        .getChannelStates()
+        .some((ch) => ch.channelId === channelId && ch.status === "connected"));
   const watcher =
     deps.watcher ||
     createWatcher({
@@ -33,6 +47,9 @@ function createApp(deps = {}) {
       logger,
       now: nowFn,
       leagueSpots: commands.leagueSpots,
+      alertChannelId: config.ALERT_CHANNEL_ID,
+      sendAlert,
+      isAlertChannelConnected,
     });
   const clansHandler =
     deps.clansHandler ||
@@ -44,12 +61,6 @@ function createApp(deps = {}) {
       leagueSpots: commands.leagueSpots,
       getCachedClan: watcher.getCachedClan,
     });
-  const connection = (deps.createConnection || createConnection)({
-    config,
-    logger,
-    now: nowFn,
-    WebSocket: deps.WebSocket,
-  });
 
   const health = createHealth({
     startedAt: nowFn(),
