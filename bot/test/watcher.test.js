@@ -445,3 +445,221 @@ test("watcher locks full clans idempotently across restarts and expires locks af
   assert.equal(prunedCutoffs.includes("2026-12"), true);
   assert.equal(stateRows.has("#2PYLQGRJ:2026-11"), false);
 });
+
+test("watcher posts clan-is-full alert once per clan per CWL month across restarts and handles started/empty ALERT_CHANNEL_ID", async () => {
+  let clock = Date.UTC(2026, 10, 2, 10, 0, 0); // "2026-11"
+  const stateRows = new Map();
+  const sentAlerts = [];
+
+  const sharedStore = {
+    isConfigured: () => true,
+    async listClans() {
+      return [
+        { tag: "#2PYLQGRJ", name: "Alpha\nLine", addedBy: 1001, addedAt: 100 },
+        { tag: "#2UVCJ890", name: "Beta Started", addedBy: 1001, addedAt: 200 },
+      ];
+    },
+    async getSetting() {
+      return null;
+    },
+    async getClanStatesForMonth(cwlMonth) {
+      return Array.from(stateRows.values()).filter((r) => r.cwlMonth === cwlMonth);
+    },
+    async lockClan(tag, cwlMonth, nowMs) {
+      const key = `${tag}:${cwlMonth}`;
+      const existing = stateRows.get(key) || {
+        tag,
+        cwlMonth,
+        lockedAt: null,
+        fullAlertSentAt: null,
+        adminMark: null,
+      };
+      if (!existing.lockedAt) existing.lockedAt = nowMs;
+      stateRows.set(key, existing);
+    },
+    async markFullAlertSent(tag, cwlMonth, nowMs) {
+      const key = `${tag}:${cwlMonth}`;
+      const existing = stateRows.get(key) || {
+        tag,
+        cwlMonth,
+        lockedAt: null,
+        fullAlertSentAt: null,
+        adminMark: null,
+      };
+      if (!existing.fullAlertSentAt) existing.fullAlertSentAt = nowMs;
+      stateRows.set(key, existing);
+    },
+  };
+
+  const clash = {
+    isConfigured: () => true,
+    async getClan(tag) {
+      return {
+        tag,
+        name: tag === "#2PYLQGRJ" ? "Alpha\nLine" : "Beta Started",
+        type: "open",
+        description: tag === "#2UVCJ890" ? "Nations CWL started!" : "Open for CWL",
+        warLeague: "Master League I",
+        members: makeMembers(15, 18),
+      };
+    },
+    async getCwlGroup() {
+      return null;
+    },
+  };
+
+  // Empty ALERT_CHANNEL_ID suppresses alerts while still saving lock
+  const noAlertWatcher = createWatcher({
+    store: sharedStore,
+    clash,
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+    alertChannelId: "",
+    sendAlert: (ch, msg) => sentAlerts.push({ ch, msg }),
+  });
+  await noAlertWatcher.refreshOnce();
+  assert.equal(sentAlerts.length, 0);
+  assert.ok(stateRows.get("#2PYLQGRJ:2026-11").lockedAt > 0);
+  assert.equal(stateRows.get("#2PYLQGRJ:2026-11").fullAlertSentAt, null);
+
+  // With ALERT_CHANNEL_ID configured, Alpha gets alerted once (Beta is already "CWL started")
+  const watcher1 = createWatcher({
+    store: sharedStore,
+    clash,
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+    alertChannelId: "C-alerts",
+    sendAlert: (ch, msg) => sentAlerts.push({ ch, msg }),
+    isAlertChannelConnected: () => true,
+  });
+  await watcher1.refreshOnce();
+  await watcher1.refreshOnce();
+  assert.equal(sentAlerts.length, 1);
+  assert.deepEqual(sentAlerts[0], {
+    ch: "C-alerts",
+    msg: "Alpha Line (Master 1) is full: 15/15. Time to close it and start CWL.",
+  });
+
+  // Restart with the same store posts nothing more in the same CWL month
+  clock += 2 * 60 * 1000;
+  const watcher2 = createWatcher({
+    store: sharedStore,
+    clash,
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+    alertChannelId: "C-alerts",
+    sendAlert: (ch, msg) => sentAlerts.push({ ch, msg }),
+    isAlertChannelConnected: () => true,
+  });
+  await watcher2.refreshOnce();
+  assert.equal(sentAlerts.length, 1);
+
+  // Next CWL month ("2026-12") allows a new alert once
+  clock = Date.UTC(2026, 10, 27, 10, 0, 0);
+  await watcher2.refreshOnce();
+  assert.equal(sentAlerts.length, 2);
+  assert.equal(
+    sentAlerts[1].msg,
+    "Alpha Line (Master 1) is full: 15/15. Time to close it and start CWL."
+  );
+});
+
+test("watcher retries disconnected alert chat up to 10 minutes and logs missed after 10 minutes", async () => {
+  let clock = Date.UTC(2026, 10, 2, 10, 0, 0);
+  let channelConnected = false;
+  let listedTag = "#2PYLQGRJ";
+  const warnings = [];
+  const sentAlerts = [];
+  const stateRows = new Map();
+
+  const logger = {
+    ...silentLogger(),
+    warn(...args) {
+      warnings.push(args.join(" "));
+    },
+  };
+
+  const store = {
+    isConfigured: () => true,
+    async listClans() {
+      return [{ tag: listedTag, name: "Retry Clan", addedBy: 1001, addedAt: 100 }];
+    },
+    async getSetting() {
+      return null;
+    },
+    async getClanStatesForMonth(cwlMonth) {
+      return Array.from(stateRows.values()).filter((r) => r.cwlMonth === cwlMonth);
+    },
+    async lockClan(tag, cwlMonth, nowMs) {
+      stateRows.set(`${tag}:${cwlMonth}`, {
+        tag,
+        cwlMonth,
+        lockedAt: nowMs,
+        fullAlertSentAt: null,
+        adminMark: null,
+      });
+    },
+    async markFullAlertSent(tag, cwlMonth, nowMs) {
+      const row = stateRows.get(`${tag}:${cwlMonth}`);
+      if (row) row.fullAlertSentAt = nowMs;
+    },
+  };
+
+  const clash = {
+    isConfigured: () => true,
+    async getClan(tag) {
+      return {
+        tag,
+        name: tag === "#2PYLQGRJ" ? "Retry Clan" : "Timeout Clan",
+        type: "open",
+        description: "",
+        warLeague: "Master League I",
+        members: makeMembers(15, 18),
+      };
+    },
+    async getCwlGroup() {
+      return null;
+    },
+  };
+
+  const watcher = createWatcher({
+    store,
+    clash,
+    logger,
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+    alertChannelId: "C-alerts",
+    sendAlert: (ch, msg) => sentAlerts.push({ ch, msg }),
+    isAlertChannelConnected: () => channelConnected,
+  });
+
+  // t=0: locked while disconnected -> no alert sent, no "missed" warning yet
+  await watcher.refreshOnce();
+  assert.equal(sentAlerts.length, 0);
+  assert.equal(warnings.length, 0);
+
+  // t=8m: reconnects within 10 minutes -> delivers pending alert once
+  clock += 8 * 60 * 1000;
+  channelConnected = true;
+  await watcher.refreshOnce();
+  assert.equal(sentAlerts.length, 1);
+  assert.ok(stateRows.get("#2PYLQGRJ:2026-11").fullAlertSentAt > 0);
+
+  // Second clan locks while disconnected and stays disconnected >10 minutes -> logs "missed" once
+  listedTag = "#2UVCJ890";
+  channelConnected = false;
+  clock += 2 * 60 * 1000;
+  await watcher.refreshOnce();
+  assert.equal(sentAlerts.length, 1);
+
+  clock += 11 * 60 * 1000;
+  channelConnected = true; // even after reconnect >10m later, expired alert is not sent late
+  await watcher.refreshOnce();
+  await watcher.refreshOnce();
+  assert.equal(sentAlerts.length, 1);
+  const missedLogs = warnings.filter((w) => w.toLowerCase().includes("missed"));
+  assert.equal(missedLogs.length, 1);
+});
