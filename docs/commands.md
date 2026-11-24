@@ -230,3 +230,8 @@ Counted members include every member in the clan **except**:
   6. **Default:** `Open`.
   *(If cached clan data is missing and step 1 did not set `started`, the clan shows `no data right now`.)*
 - **Monthly lock (`cwl/watcher.js`):** when the 2-minute poll sees a listed clan reach its spots (`countedMembers >= spots`), it saves a lock in `clan_state` for the current CWL month. Locks reset automatically when the next CWL month begins, and old `clan_state` rows are pruned 60 days after ending.
+- **"Clan is full" alert (`ALERT_CHANNEL_ID`):** right after a new monthly lock is saved — if `ALERT_CHANNEL_ID` is configured and the clan is not already `CWL started` or `CWL finished` — the bot posts once to `ALERT_CHANNEL_ID` (keeping the 1.5-second send gap):
+  ```text
+  <name> (<league>) is full: <filled>/<spots>. Time to close it and start CWL.
+  ```
+  It then records `full_alert_sent_at` in `clan_state` so the alert is never sent twice for that CWL month (including after restarts). If the alert channel is disconnected, it retries on each 2-minute check for up to 10 minutes before logging the alert as `missed`.

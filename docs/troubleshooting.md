@@ -76,6 +76,8 @@ Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
 | `Clash API clan request failed due to a network error.` | DNS/TLS/connectivity failure reaching `cocproxy.royaleapi.dev` | Check outbound network connectivity and RoyaleAPI proxy availability |
 | `Clash API clan failed with HTTP <status>.` | Non-200/404 status (`403` bad/IP-mismatched `COC_API_TOKEN`, `429` rate limit, `5xx` maintenance) | Verify `COC_API_TOKEN` is allowlisted for the RoyaleAPI proxy IP (`45.79.218.79`) |
 | `Clash API clan returned malformed JSON.` / `Clash API clan response failed shape validation.` | Unexpected or incomplete upstream API payload | Treated as a failed read; older cached data stays intact |
+| `Missed CWL full alert for <clan> (<league>): alert chat disconnected for over 10 minutes.` | `ALERT_CHANNEL_ID` chat stayed disconnected for >10 minutes after a clan locked | Check `!status`, `WS_URL`, and `AUTH_TOKEN` for the alert channel |
+| `Failed to persist CWL clan lock: ...` / `Failed to persist full alert timestamp: ...` | D1 write failed after lock check or alert send | Check D1 health and `/health`; in-memory tracking prevents duplicate alerts in the same run |
 
 ---
 
