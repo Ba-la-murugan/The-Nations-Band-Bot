@@ -1,14 +1,18 @@
 // Background CWL watcher: refreshes listed clans & CWL groups from Clash API every 2 minutes,
-// keeps the latest answers in memory for !cwlclans, and saves monthly locks when full (SPECS S8, DEC-06).
+// keeps the latest answers in memory for !cwlclans, saves monthly locks when full,
+// and posts one "clan is full" alert per clan per CWL month (SPECS S8, DEC-06).
 
 const {
   DEFAULT_MASTER1_TH,
+  sanitizeClanDisplayName,
   getCwlMonth,
   getPruneCutoffMonth,
   calculateSpots,
+  evaluateClanState,
 } = require("./rules");
 
 const DEFAULT_POLL_INTERVAL_MS = 2 * 60 * 1000;
+const DEFAULT_ALERT_RETRY_WINDOW_MS = 10 * 60 * 1000;
 
 async function readMaster1ThSetting(store) {
   if (!store || typeof store.getSetting !== "function" || !store.isConfigured()) {
@@ -32,6 +36,14 @@ function createWatcher(deps = {}) {
   const nowFn = deps.now || Date.now;
   const leagueSpots = deps.leagueSpots || {};
   const getMaster1Th = deps.getMaster1Th || (() => readMaster1ThSetting(store));
+  const alertChannelId = typeof deps.alertChannelId === "string" ? deps.alertChannelId.trim() : "";
+  const sendAlert = typeof deps.sendAlert === "function" ? deps.sendAlert : null;
+  const isAlertChannelConnected =
+    typeof deps.isAlertChannelConnected === "function" ? deps.isAlertChannelConnected : () => true;
+  const alertRetryWindowMs =
+    typeof deps.alertRetryWindowMs === "number" && deps.alertRetryWindowMs > 0
+      ? deps.alertRetryWindowMs
+      : DEFAULT_ALERT_RETRY_WINDOW_MS;
   const intervalMs =
     typeof deps.intervalMs === "number" && deps.intervalMs > 0
       ? deps.intervalMs
@@ -40,9 +52,66 @@ function createWatcher(deps = {}) {
   const clearPeriodic = deps.clearInterval || clearInterval;
 
   const cache = new Map(); // tag -> { clan, cwlGroup, fetchedAt }
+  const sentAlertKeys = new Set();
+  const missedAlertKeys = new Set();
   let timer = null;
   let refreshing = false;
   let lastPrunedCutoff = "";
+
+  async function maybeSendFullAlert({ listed, clanData, cwlGroup, spotsInfo, cwlMonth, currentState }) {
+    if (!alertChannelId || !sendAlert) return;
+    if (!currentState || !(currentState.lockedAt > 0) || currentState.fullAlertSentAt > 0) {
+      return;
+    }
+
+    const alertKey = `${listed.tag}:${cwlMonth}`;
+    if (sentAlertKeys.has(alertKey) || missedAlertKeys.has(alertKey)) {
+      return;
+    }
+
+    // Evaluate pre-lock state (steps 1-3): skip alert if CWL already started or finished.
+    const preLockState = evaluateClanState(clanData, spotsInfo, {
+      cwlGroup: cwlGroup || null,
+      cwlMonth,
+      clanState: { ...currentState, lockedAt: null },
+    });
+    if (preLockState === "CWL started" || preLockState === "CWL finished") {
+      return;
+    }
+
+    const displayName = sanitizeClanDisplayName(clanData.name || listed.name) || listed.tag;
+    const checkTs = nowFn();
+    if (checkTs - currentState.lockedAt > alertRetryWindowMs) {
+      missedAlertKeys.add(alertKey);
+      logger.warn(
+        `Missed CWL full alert for ${displayName} (${spotsInfo.leagueLabel}): alert chat disconnected for over 10 minutes.`
+      );
+      return;
+    }
+
+    if (!isAlertChannelConnected(alertChannelId)) {
+      return;
+    }
+
+    const alertText = `${displayName} (${spotsInfo.leagueLabel}) is full: ${spotsInfo.filled}/${spotsInfo.spots}. Time to close it and start CWL.`;
+    sendAlert(alertChannelId, alertText);
+    sentAlertKeys.add(alertKey);
+
+    const sentTs = nowFn();
+    if (typeof store.markFullAlertSent === "function") {
+      try {
+        await store.markFullAlertSent(listed.tag, cwlMonth, sentTs);
+        currentState.fullAlertSentAt = sentTs;
+      } catch (err) {
+        logger.warn(
+          "Failed to persist full alert timestamp:",
+          err && err.message ? err.message : String(err)
+        );
+      }
+    } else {
+      currentState.fullAlertSentAt = sentTs;
+    }
+  }
 
   async function refreshOnce() {
     if (refreshing) return;
@@ -142,18 +211,25 @@ function createWatcher(deps = {}) {
           });
         }
 
-        if (clanOk && clanData && typeof store.lockClan === "function") {
+        if (clanData) {
           const spotsInfo = calculateSpots(clanData, leagueSpots, master1Th);
-          const existingState = stateByTag.get(listed.tag);
-          const alreadyLocked = Boolean(existingState && existingState.lockedAt > 0);
-          if (spotsInfo.isFull && !alreadyLocked) {
+          let currentState = stateByTag.get(listed.tag) || null;
+          const alreadyLocked = Boolean(currentState && currentState.lockedAt > 0);
+
+          if (clanOk && spotsInfo.isFull && !alreadyLocked && typeof store.lockClan === "function") {
             const lockTs = nowFn();
             try {
               await store.lockClan(listed.tag, cwlMonth, lockTs);
-              stateByTag.set(listed.tag, {
-                ...(existingState || { tag: listed.tag, cwlMonth }),
+              currentState = {
+                ...(currentState || {
+                  tag: listed.tag,
+                  cwlMonth,
+                  fullAlertSentAt: null,
+                  adminMark: null,
+                }),
                 lockedAt: lockTs,
-              });
+              };
+              stateByTag.set(listed.tag, currentState);
               logger.info(`Locked CWL clan for ${cwlMonth} (${spotsInfo.filled}/${spotsInfo.spots}).`);
             } catch (err) {
               logger.warn(
@@ -162,6 +238,15 @@ function createWatcher(deps = {}) {
               );
             }
           }
+
+          await maybeSendFullAlert({
+            listed,
+            clanData,
+            cwlGroup,
+            spotsInfo,
+            cwlMonth,
+            currentState,
+          });
         }
       }
     } finally {
@@ -222,6 +307,7 @@ function createWatcher(deps = {}) {
 
 module.exports = {
   DEFAULT_POLL_INTERVAL_MS,
+  DEFAULT_ALERT_RETRY_WINDOW_MS,
   readMaster1ThSetting,
   createWatcher,
 };
