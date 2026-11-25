@@ -202,6 +202,11 @@ function createClansHandler(deps = {}) {
     "Example: !cwlnotstarted 1 #2PYLQGRJ",
   ].join("\n");
 
+  const CWLTH_USAGE = [
+    "Usage: !cwlth<level> or !cwlth <level> (whole number from 8 to 30)",
+    "Example: !cwlth19",
+  ].join("\n");
+
   async function resolveListedTargets(argsText, { usageText, limitVerb, failurePrefix }) {
     const tokens = tokenizeArgs(argsText);
     if (tokens.length === 0) return { error: usageText };
@@ -325,6 +330,29 @@ function createClansHandler(deps = {}) {
     return markClans("not_started", payload);
   }
 
+  async function handleCwlTh({ argsText, userNo }) {
+    const rawArg = typeof argsText === "string" ? argsText.trim() : "";
+    if (!DIGITS_RE.test(rawArg)) {
+      return CWLTH_USAGE;
+    }
+    const level = Number(rawArg);
+    if (!Number.isSafeInteger(level) || level < 8 || level > 30) {
+      return CWLTH_USAGE;
+    }
+
+    try {
+      await store.setSetting("master1_th", String(level), userNo, nowFn(), "set_master1_th");
+      logger.info(`Admin ${userNo} set Master 1 Town Hall level to TH${level}.`);
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return "Nothing was saved: database is not available right now.";
+      }
+      throw err;
+    }
+
+    return `Master 1 now counts only TH${level} accounts.`;
+  }
+
   async function handleCwlClans() {
     let listedClans;
     try {
@@ -420,6 +448,7 @@ function createClansHandler(deps = {}) {
     handleRemoveClan,
     handleCwlStarted,
     handleCwlNotStarted,
+    handleCwlTh,
     handleCwlClans,
   };
 }
