@@ -134,7 +134,7 @@ Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
 | `!removeclan` | `!removeclan <clan> [...]` | Removes CWL clans by list number or tag | Active |
 | `!cwlstarted` | `!cwlstarted <clan> [...]` | Marks clan(s) as CWL started for the current CWL month | Active |
 | `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Active |
-| `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Stubbed (`cwlth is not set up yet.`) |
+| `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Active |
 | `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Stubbed (`settext is not set up yet.`) |
 | `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Stubbed (`setlink is not set up yet.`) |
 | `!checkweight` | `!checkweight` | Checks Master 1 counted members against the war weight list | Stubbed (`checkweight is not set up yet.`) |
@@ -188,6 +188,13 @@ Marked as started: Example Clan
 Marked as not started: Example Clan
 ```
 A newer mark replaces the older one for that CWL month and takes effect immediately in `!cwlclans`.
+
+#### `!cwlth<level>` or `!cwlth <level>`
+Sets the Master 1 counted Town Hall (`8`–`30` whole integer) in `settings`, logs the change, and updates Master 1 spot calculations immediately:
+```text
+Master 1 now counts only TH19 accounts.
+```
+Invalid or out-of-range levels return the usage text without modifying saved settings.
 
 Possible per-chat states reported by `!status`:
 - `connected` — WebSocket is open and authenticated with a session ID (`sid`).
