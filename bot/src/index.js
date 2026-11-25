@@ -22,8 +22,8 @@ function createApp(deps = {}) {
   logger.setSecrets(getSecretValues(config));
 
   const permissions = createPermissions(config.ADMIN_USER_NOS);
-  const texts = createTexts(commands);
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
+  const texts = createTexts(commands, { store, logger, now: nowFn });
   const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
   const connection = (deps.createConnection || createConnection)({
     config,
@@ -86,6 +86,7 @@ function createApp(deps = {}) {
       cwlstarted: clansHandler.handleCwlStarted,
       cwlnotstarted: clansHandler.handleCwlNotStarted,
       cwlth: clansHandler.handleCwlTh,
+      settext: texts.handleSetText,
       ...(deps.handlers || {}),
     },
   });
