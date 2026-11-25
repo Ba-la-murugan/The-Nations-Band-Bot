@@ -25,15 +25,19 @@ function silentLogger() {
 function makeFakeStore(initialClans = []) {
   const clans = initialClans.map((c) => ({ ...c }));
   const clanStates = new Map();
+  const settings = new Map();
+  let configured = false;
   let failReads = false;
   let failWrites = false;
 
   return {
     clans,
     clanStates,
+    settings,
+    setConfigured(v) { configured = v; },
     setFailReads(v) { failReads = v; },
     setFailWrites(v) { failWrites = v; },
-    isConfigured: () => false,
+    isConfigured: () => configured,
     getDatabaseState: () => ({ configured: false, ok: true, problemSince: 0 }),
     async listClans() {
       if (failReads) throw new StoreUnavailableError();
@@ -86,6 +90,14 @@ function makeFakeStore(initialClans = []) {
         });
       }
       return tags;
+    },
+    async getSetting(name) {
+      if (failReads) throw new StoreUnavailableError();
+      return settings.has(name) ? settings.get(name) : null;
+    },
+    async setSetting(name, value) {
+      if (failWrites) throw new StoreUnavailableError();
+      settings.set(name, String(value));
     },
   };
 }
@@ -395,4 +407,112 @@ test("!cwlstarted and !cwlnotstarted validate targets, update state immediately,
   assert.equal(nonAdminReplies[1], "Unavailable command. Use !help for list of commands.");
   assert.equal(store.clanStates.get("#2PYLQGRJ").adminMark, "not_started");
   assert.equal(store.clanStates.get("#2UVCJ890").adminMark, "not_started");
+});
+
+test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting immediately, and refuse non-admins", async () => {
+  const clock = Date.UTC(2026, 10, 5, 10, 0, 0);
+  const store = makeFakeStore([
+    { tag: "#2PYLQGRJ", name: "Master One", addedBy: 1001, addedAt: 100 },
+  ]);
+  store.setConfigured(true);
+
+  const fakeClash = {
+    isConfigured: () => true,
+    async getClan(tag) {
+      return {
+        tag,
+        name: "Master One",
+        type: "open",
+        description: "",
+        warLeague: "Master League I",
+        members: [
+          { tag: "#9PYL01", name: "A", role: "member", townHallLevel: 18 },
+          { tag: "#9PYL02", name: "B", role: "member", townHallLevel: 18 },
+          { tag: "#9PYL03", name: "C", role: "member", townHallLevel: 18 },
+          { tag: "#9PYL04", name: "D", role: "member", townHallLevel: 19 },
+          { tag: "#9PYL05", name: "E", role: "admin", townHallLevel: 19 },
+        ],
+      };
+    },
+    async getCwlGroup() {
+      return null;
+    },
+  };
+
+  class FakeSocket extends EventEmitter {
+    static OPEN = 1;
+    send() {}
+    close() {}
+  }
+
+  const config = Object.freeze({
+    ...validateEnv({
+      AUTH_TOKEN: "secret-tok",
+      BOT_USER_NO: "9999",
+      CHANNEL_IDS: "C-test1",
+      ADMIN_USER_NOS: "1001",
+    }),
+    PORT: 0,
+  });
+
+  const app = createApp({
+    loadedConfig: { config, commands: loadCommandsFile() },
+    logger: silentLogger(),
+    WebSocket: FakeSocket,
+    store,
+    clash: fakeClash,
+    now: () => clock,
+  });
+
+  await app.watcher.refreshOnce();
+
+  const sendCmd = async (userNo, text, msgTid) => {
+    const replies = [];
+    await app.router.handleMessage(
+      { type: "chat", channelId: "C-test1", userNo, text, msgTid },
+      (_c, reply) => replies.push(reply)
+    );
+    return replies[0];
+  };
+
+  // Default TH18 counts 3/15 filled
+  assert.ok((await sendCmd(2002, "!cwlclans", "c0")).includes("3/15 filled, 12 spots open"));
+
+  // Non-admin is refused and setting stays unset
+  assert.equal(
+    await sendCmd(2002, "!cwlth19", "na1"),
+    "Unavailable command. Use !help for list of commands."
+  );
+  assert.equal(
+    await sendCmd(2002, "!cwlth 19", "na2"),
+    "Unavailable command. Use !help for list of commands."
+  );
+  assert.equal(store.settings.has("master1_th"), false);
+
+  // Invalid inputs return usage and write nothing
+  for (const [idx, badCmd] of ["!cwlth", "!cwlth 7", "!cwlth7", "!cwlth 31", "!cwlth31", "!cwlth abc", "!cwlth 19.5"].entries()) {
+    assert.ok((await sendCmd(1001, badCmd, `bad${idx}`)).includes("Usage: !cwlth<level>"));
+  }
+  assert.equal(store.settings.has("master1_th"), false);
+
+  // Valid !cwlth19 saves setting and switches Master 1 counting immediately
+  assert.equal(
+    await sendCmd(1001, "!cwlth19", "ok1"),
+    "Master 1 now counts only TH19 accounts."
+  );
+  assert.equal(store.settings.get("master1_th"), "19");
+  assert.ok((await sendCmd(2002, "!cwlclans", "c1")).includes("2/15 filled, 13 spots open"));
+
+  // Space form ";cwlth 18" switches back cleanly; DB outage handled gracefully
+  assert.equal(
+    await sendCmd(1001, ";cwlth 18", "ok2"),
+    "Master 1 now counts only TH18 accounts."
+  );
+  assert.equal(store.settings.get("master1_th"), "18");
+
+  store.setFailWrites(true);
+  assert.equal(
+    await sendCmd(1001, "!cwlth19", "err1"),
+    "Nothing was saved: database is not available right now."
+  );
 });
