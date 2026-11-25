@@ -135,7 +135,7 @@ Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
 | `!cwlstarted` | `!cwlstarted <clan> [...]` | Marks clan(s) as CWL started for the current CWL month | Active |
 | `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Active |
 | `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Active |
-| `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Stubbed (`settext is not set up yet.`) |
+| `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Active |
 | `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Stubbed (`setlink is not set up yet.`) |
 | `!checkweight` | `!checkweight` | Checks Master 1 counted members against the war weight list | Stubbed (`checkweight is not set up yet.`) |
 
@@ -195,6 +195,17 @@ Sets the Master 1 counted Town Hall (`8`–`30` whole integer) in `settings`, lo
 Master 1 now counts only TH19 accounts.
 ```
 Invalid or out-of-range levels return the usage text without modifying saved settings.
+
+#### `!settext <name> <text|default>`
+Updates or resets one of the 6 saved texts (`help`, `cwl`, `clans`, `guide`, `bonus`, `fwa`) in `texts`, updates live replies immediately, persists across restarts, and logs the change without recording message content:
+```text
+Saved: guide
+```
+Passing `default` deletes the saved override and restores the starting text from `bot/content/commands.json`:
+```text
+Back to the starting text: guide
+```
+Texts longer than `2000` characters, empty texts, or texts containing control characters other than line breaks are refused without modifying saved state. If the database is unreachable, the existing reply stays active.
 
 Possible per-chat states reported by `!status`:
 - `connected` — WebSocket is open and authenticated with a session ID (`sid`).
