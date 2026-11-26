@@ -13,10 +13,11 @@ Welcome to the Nations BAND Bot documentation. This guide explains what the bot 
 | Does | Does not |
 |---|---|
 | Connects to configured BAND chats over WebSocket | Provide a public website or web admin panel |
-| Answers public commands (`!ping`, `!help`, `!links`, `!th15`, `!cwl`, etc.) | Reply to non-command chatter, bare `!`, `;)` emoticons, or `! help` with a space |
-| Gates admin commands (`!admin`, `!status`, and upcoming management commands) by BAND user number | Trust display names or client-supplied roles for admin access |
+| Answers public commands (`!ping`, `!help`, `!cwlclans`, `!links`, `!th15`, etc.) | Reply to non-command chatter, bare `!`, `;)` emoticons, or `! help` with a space |
+| Tracks CWL clan open spots and states every 2 minutes with one-time full alerts | Open/close clans, start CWL, or accept untagged arbitrary URLs |
+| Gates admin commands (`!admin`, `!status`, `!addclan`, `!cwlth`, `!settext`, `!setlink`, `!checkweight`) by BAND user number | Trust display names or client-supplied roles for admin access |
 | Serves plain-text `/live`, `/`, and `/health` HTTP endpoints | Expose tokens, chat IDs, user numbers, or clan data on HTTP endpoints |
-| Redacts configured secrets and strips newlines from logs | Store message history, member names, or member tags |
+| Redacts configured secrets and strips newlines from logs | Store message history, member names, member tags, or war weight lists |
 
 ## Why it is built this way
 
@@ -33,7 +34,13 @@ flowchart LR
     Member["BAND Chat Members & Admins"] <-->|"WebSocket (wss://)"| WS["bot/src/ws/connection.js\n& protocol.js"]
     WS --> Router["bot/src/router.js\n& permissions.js"]
     Router --> Texts["bot/src/texts.js\n& commands.json"]
+    Router --> CWL["bot/src/cwl/clans.js\n& watcher.js"]
+    Router --> Weight["bot/src/weight.js\n(!checkweight)"]
     Router --> Health["bot/src/health.js\n(!status, /live, /health)"]
+    CWL --> Clash["RoyaleAPI CoC Proxy\n(bot/src/clash.js)"]
+    CWL --> Store["Cloudflare D1 REST\n(bot/src/store.js)"]
+    Texts --> Store
+    Weight --> Sheets["Google Sheets CSV/TSV\n(WEIGHT_LIST_URL)"]
     Cron["Cron Service\n(/live every 10m, /health every 30m)"] -->|"HTTP GET / HEAD"| Health
     Operator["Operator PC\n(dev-secrets/fetch-secrets.js)"] -->|"Writes AUTH_TOKEN & BOT_USER_NO"| Env["bot/.env / Render Env"]
 ```

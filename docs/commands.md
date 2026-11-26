@@ -137,7 +137,7 @@ Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
 | `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Active |
 | `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Active |
 | `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Active |
-| `!checkweight` | `!checkweight` | Checks Master 1 counted members against the war weight list | Stubbed (`checkweight is not set up yet.`) |
+| `!checkweight` | `!checkweight` | Checks Master 1 counted members against the war weight list | Active |
 
 ### Examples of active admin replies
 
@@ -217,6 +217,15 @@ The link must start with `https://link.clashofclans.com/`, contain no spaces or 
 Back to the starting TH15 link.
 ```
 If the level has no starting link in `bot/content/commands.json`, it is removed completely (`Removed the saved TH19 link.`). Invalid links, out-of-range levels (`<8` or `>30`), or database outages leave the active links untouched.
+
+#### `!checkweight`
+Downloads the secret war weight CSV/TSV export URL (`WEIGHT_LIST_URL`, `10s` timeout, max `2 MB`), collects all Clash player tags (`#...` or Clash profile `tag=` links), and compares them against the counted members of all cached `Master League I` clans (respecting the current `!cwlth` level and skipping leaders/fillers). Nothing from the list is cached or logged:
+```text
+Not on the war weight list:
+PlayerOne (#2PYLQGR0)
+PlayerTwo (#9V8U2L0Q)
+```
+Shows up to `30` lines followed by `and <n> more` if longer, or `Everyone in the Master 1 clans is on the list.` when every counted Master 1 member is listed. Returns dedicated messages when `WEIGHT_LIST_URL` is unset, unreadable/too large, or contains no tags yet.
 
 Possible per-chat states reported by `!status`:
 - `connected` — WebSocket is open and authenticated with a session ID (`sid`).

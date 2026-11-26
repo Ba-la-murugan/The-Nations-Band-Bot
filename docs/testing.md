@@ -32,14 +32,15 @@ npm --prefix bot test
 | `store.test.js` | 5 | D1 schema initialization, clan CRUD + `clan_state` cascade, lock/alert idempotency, text/setting overrides, audit log without text bodies, parameterized REST requests, outages/timeouts/recovery, secret non-leakage |
 | `texts.test.js` | 8 | `!settext` & `!setlink` usage (`8`–`30`), immediate `!links`/`!th` updates + restart persistence, `default` resets, URL/length/space/control-char/outage guards, non-admin refusal |
 | `watcher.test.js` | 7 | Basic clan states, 2-minute watcher refresh (clan + CWL group) + stale cache retention + pruning, monthly lock idempotency across restarts & month rollover, one-time `"clan is full"` alerts + started/`ALERT_CHANNEL_ID` gating + 10-minute retry/`missed` logging, `!cwlclans` ordering/link-only-for-Open/CWL started & finished/staleness/outage behavior, `createApp` lifecycle |
+| `weight.test.js` | 4 | CSV/TSV & Clash link tag parsing, weight-number/HTML rejection, `!checkweight` Master 1 filter (leaders/fillers/`!cwlth`), `30`-line cap + newline sanitization, `10s`/timeout/`>2 MB`/outage guards, zero URL/member leakage, non-admin refusal |
 | `ws.test.js` | 11 | Frame decoding (keepalives, `10100` auth, `93001` & legacy `29001` chats, `>64 KB` / `>10,000` char guards, log sanitization), encoders, browser headers, refused login + 3-fast-fail lockout, cooldown/cap/spacing/echo, async error isolation |
 
 ### Expected passing output
 
 ```text
-ℹ tests 66
+ℹ tests 70
 ℹ suites 0
-ℹ pass 66
+ℹ pass 70
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

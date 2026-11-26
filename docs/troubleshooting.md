@@ -90,3 +90,15 @@ Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
 | `The configured userDataDir does not exist...` | `userDataDir` in `dev-secrets/config.json` is wrong | Check Profile Path at `brave://version` and use its parent `User Data` folder |
 | `Please close all Brave windows and try again.` | Brave is still open and holding the profile lock | Close all Brave windows completely (including background tray processes) and re-run |
 | `No BAND authentication handshake was detected within 60 seconds...` | Profile is not logged into BAND or no chat opened within 60s | Log into the bot account in that Brave profile, click into a chat when Brave opens, and retry |
+
+---
+
+## War weight list errors (`bot/src/weight.js`)
+
+| Log message | Cause | Fix |
+|---|---|---|
+| `War weight list download failed (timeout).` | `WEIGHT_LIST_URL` took longer than `10s` to respond | Check Google Sheets availability and retry `!checkweight` |
+| `War weight list download failed (HTTP <status>).` | Export link returned non-2xx (`401`/`403` private sheet, `404` bad URL) | Share/publish the Google Sheet as CSV/TSV export link and update `WEIGHT_LIST_URL` |
+| `War weight list download failed (exceeds 2 MB limit).` | Downloaded response exceeded the `2 MB` cap | Export only the active tab/range (`gid=...`) instead of an oversized workbook |
+| `War weight list download failed (received HTML instead of CSV/TSV).` | Link points to a Google login or HTML view page instead of raw CSV/TSV | Change `/edit` URL to `/export?format=csv` (or published `output=csv`) |
+| `War weight list download failed (network error).` / `(non-HTTPS redirect).` | DNS/TLS failure or insecure redirect target | Verify the HTTPS export URL and network connectivity |

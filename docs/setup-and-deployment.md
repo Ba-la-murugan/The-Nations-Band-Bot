@@ -32,9 +32,9 @@ npm test
 Expected output at the end of `npm test`:
 
 ```text
-ℹ tests 66
+ℹ tests 70
 ℹ suites 0
-ℹ pass 66
+ℹ pass 70
 ℹ fail 0
 ```
 
@@ -131,3 +131,4 @@ When preparing credentials for upcoming CWL tracking and persistence features:
 
 - **Clash of Clans API token:** Create a key on the Clash of Clans developer portal allowlisted to the RoyaleAPI proxy IP (`45.79.218.79`) and store it in `COC_API_TOKEN`. The bot calls `https://cocproxy.royaleapi.dev/v1` directly.
 - **Cloudflare D1 database:** Because Cloudflare `D1:Edit` API tokens apply at the **account level** rather than per database UUID, create a **dedicated Cloudflare account** separate from any website databases, create one D1 database on the Workers Free plan, and store `D1_ACCOUNT_ID`, `D1_DATABASE_ID`, and `D1_API_TOKEN` in `bot/.env` and Render's secret environment settings.
+- **War weight list (`WEIGHT_LIST_URL`, optional):** Convert the `.xlsx` sheet into a Google Sheet and set `WEIGHT_LIST_URL` (kept secret in `bot/.env` and Render) to its CSV or TSV export URL (for example `https://docs.google.com/spreadsheets/d/<sheet-id>/export?format=csv` or a published-to-web `output=csv` link). Leave it blank until the sheet contains `#`-prefixed player tags.
