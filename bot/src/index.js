@@ -87,6 +87,7 @@ function createApp(deps = {}) {
       cwlnotstarted: clansHandler.handleCwlNotStarted,
       cwlth: clansHandler.handleCwlTh,
       settext: texts.handleSetText,
+      setlink: texts.handleSetLink,
       ...(deps.handlers || {}),
     },
   });

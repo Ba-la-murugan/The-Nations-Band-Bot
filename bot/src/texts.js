@@ -4,13 +4,56 @@ const { StoreUnavailableError } = require("./store");
 
 const DIGITS_RE = /^\d+$/;
 const MAX_TEXT_LENGTH = 2000;
+const MAX_LINK_LENGTH = 300;
+const MIN_TH_LEVEL = 8;
+const MAX_TH_LEVEL = 30;
+const COC_LINK_PREFIX = "https://link.clashofclans.com/";
 const EDITABLE_TEXT_NAMES = Object.freeze(["help", "cwl", "clans", "guide", "bonus", "fwa"]);
 const EDITABLE_TEXT_SET = new Set(EDITABLE_TEXT_NAMES);
 const NON_LINEBREAK_CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const STORE_UNAVAILABLE_REPLY = "Nothing was saved: database is not available right now.";
 
 function normalizeText(value) {
   if (Array.isArray(value)) return value.join("\n");
   return typeof value === "string" ? value : "";
+}
+
+function splitFirstToken(argsText) {
+  const rawArgs = typeof argsText === "string" ? argsText : "";
+  if (!rawArgs.trim()) return null;
+  const match = /^\s*([^\s]+)(?:[ \t]+([\s\S]*)|\r?\n([\s\S]*))?$/.exec(rawArgs);
+  if (!match) return null;
+  const rest = match[2] !== undefined ? match[2] : match[3] || "";
+  return { token: match[1], rest };
+}
+
+function validateClashLink(link) {
+  if (/\s/.test(link)) {
+    return "Invalid link: links cannot contain spaces. Nothing was saved.";
+  }
+  if (CONTROL_CHARS_RE.test(link)) {
+    return "Invalid link: links cannot contain control characters. Nothing was saved.";
+  }
+  if (link.length > MAX_LINK_LENGTH) {
+    return `Invalid link: too long (${link.length} chars; max ${MAX_LINK_LENGTH}). Nothing was saved.`;
+  }
+  if (!link.startsWith(COC_LINK_PREFIX)) {
+    return `Invalid link: must start with ${COC_LINK_PREFIX}. Nothing was saved.`;
+  }
+  try {
+    const parsed = new URL(link);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname !== "link.clashofclans.com" ||
+      (parsed.pathname.length <= 1 && parsed.search.length <= 1)
+    ) {
+      return `Invalid link: must be a full ${COC_LINK_PREFIX} link. Nothing was saved.`;
+    }
+  } catch {
+    return `Invalid link: must be a valid ${COC_LINK_PREFIX} URL. Nothing was saved.`;
+  }
+  return null;
 }
 
 function createTexts(commandsData, deps = {}) {
@@ -25,6 +68,8 @@ function createTexts(commandsData, deps = {}) {
     `Usage: !settext <name> <text|default>`,
     `Names: ${EDITABLE_TEXT_NAMES.join(", ")}`,
   ].join("\n");
+
+  const SETLINK_USAGE = `Usage: !setlink th<level> <link|default>`;
 
   function setOverride(name, value) {
     if (value === null || value === undefined) {
@@ -52,7 +97,10 @@ function createTexts(commandsData, deps = {}) {
     for (const [key, val] of overrides.entries()) {
       const match = /^th(\d+)$/.exec(key);
       if (match) {
-        merged.set(Number(match[1]), val);
+        const level = Number(match[1]);
+        if (Number.isSafeInteger(level) && level >= MIN_TH_LEVEL && level <= MAX_TH_LEVEL) {
+          merged.set(level, val);
+        }
       }
     }
     return merged;
@@ -111,37 +159,49 @@ function createTexts(commandsData, deps = {}) {
     );
   }
 
+  async function persistOverride({ key, value, userNo, changeKind, logMessage, successReply }) {
+    try {
+      if (value === null) {
+        await store.deleteText(key, userNo, nowFn(), changeKind);
+      } else {
+        await store.setText(key, value, userNo, nowFn(), changeKind);
+      }
+      setOverride(key, value);
+      logger.info(logMessage);
+      return successReply;
+    } catch (err) {
+      if (err instanceof StoreUnavailableError) {
+        return STORE_UNAVAILABLE_REPLY;
+      }
+      throw err;
+    }
+  }
+
   async function handleSetText({ argsText, userNo }) {
-    const rawArgs = typeof argsText === "string" ? argsText : "";
-    if (!rawArgs.trim()) {
+    const parsedArgs = splitFirstToken(argsText);
+    if (!parsedArgs) {
       return SETTEXT_USAGE;
     }
 
-    const parsedArgs = /^\s*([^\s]+)(?:[ \t]+([\s\S]*)|\r?\n([\s\S]*))?$/.exec(rawArgs);
-    const name = parsedArgs ? parsedArgs[1].toLowerCase() : "";
-    const rawValue = parsedArgs ? (parsedArgs[2] !== undefined ? parsedArgs[2] : parsedArgs[3] || "") : "";
-
+    const name = parsedArgs.token.toLowerCase();
     if (!EDITABLE_TEXT_SET.has(name)) {
       return `Unknown text name.\n${SETTEXT_USAGE}`;
     }
 
-    const normalizedValue = rawValue.replace(/\r\n/g, "\n");
+    const normalizedValue = parsedArgs.rest.replace(/\r\n/g, "\n");
     if (normalizedValue.trim().length === 0) {
       return "Text cannot be empty. Nothing was saved.";
     }
 
     if (normalizedValue.trim().toLowerCase() === "default") {
-      try {
-        await store.deleteText(name, userNo, nowFn(), "reset_text");
-        setOverride(name, null);
-        logger.info(`Admin ${userNo} reset text '${name}' to default.`);
-      } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return "Nothing was saved: database is not available right now.";
-        }
-        throw err;
-      }
-      return `Back to the starting text: ${name}`;
+      return persistOverride({
+        key: name,
+        value: null,
+        userNo,
+        changeKind: "reset_text",
+        logMessage: `Admin ${userNo} reset text '${name}' to default.`,
+        successReply: `Back to the starting text: ${name}`,
+      });
     }
 
     if (normalizedValue.length > MAX_TEXT_LENGTH) {
@@ -151,18 +211,65 @@ function createTexts(commandsData, deps = {}) {
       return "Text contains unsupported control characters (only line breaks are allowed). Nothing was saved.";
     }
 
-    try {
-      await store.setText(name, normalizedValue, userNo, nowFn(), "set_text");
-      setOverride(name, normalizedValue);
-      logger.info(`Admin ${userNo} updated text '${name}'.`);
-    } catch (err) {
-      if (err instanceof StoreUnavailableError) {
-        return "Nothing was saved: database is not available right now.";
-      }
-      throw err;
+    return persistOverride({
+      key: name,
+      value: normalizedValue,
+      userNo,
+      changeKind: "set_text",
+      logMessage: `Admin ${userNo} updated text '${name}'.`,
+      successReply: `Saved: ${name}`,
+    });
+  }
+
+  async function handleSetLink({ argsText, userNo }) {
+    const parsedArgs = splitFirstToken(argsText);
+    if (!parsedArgs) {
+      return SETLINK_USAGE;
     }
 
-    return `Saved: ${name}`;
+    const targetMatch = /^th(\d+)$/.exec(parsedArgs.token.toLowerCase());
+    if (!targetMatch) {
+      return `Invalid Town Hall level. Use th<level> with a whole number from ${MIN_TH_LEVEL} to ${MAX_TH_LEVEL}.\n${SETLINK_USAGE}`;
+    }
+
+    const level = Number(targetMatch[1]);
+    if (!Number.isInteger(level) || level < MIN_TH_LEVEL || level > MAX_TH_LEVEL) {
+      return `Invalid Town Hall level (TH${level}). Level must be a whole number from ${MIN_TH_LEVEL} to ${MAX_TH_LEVEL}.`;
+    }
+
+    const trimmedValue = parsedArgs.rest.trim();
+    if (!trimmedValue) {
+      return `Missing link or 'default'.\n${SETLINK_USAGE}`;
+    }
+
+    const key = `th${level}`;
+    if (trimmedValue.toLowerCase() === "default") {
+      const hasStartingLink = Object.prototype.hasOwnProperty.call(defaultBaseLinks, String(level));
+      return persistOverride({
+        key,
+        value: null,
+        userNo,
+        changeKind: "reset_link",
+        logMessage: `Admin ${userNo} reset base link '${key}' to default.`,
+        successReply: hasStartingLink
+          ? `Back to the starting TH${level} link.`
+          : `Removed the saved TH${level} link.`,
+      });
+    }
+
+    const linkError = validateClashLink(trimmedValue);
+    if (linkError) {
+      return linkError;
+    }
+
+    return persistOverride({
+      key,
+      value: trimmedValue,
+      userNo,
+      changeKind: "set_link",
+      logMessage: `Admin ${userNo} updated base link '${key}'.`,
+      successReply: `Saved the TH${level} link.`,
+    });
   }
 
   return {
@@ -174,6 +281,7 @@ function createTexts(commandsData, deps = {}) {
     getUnknownCommandReply,
     getUnavailableCommandReply,
     handleSetText,
+    handleSetLink,
   };
 }
 
