@@ -247,3 +247,169 @@ test("non-admin cannot run !settext and store remains untouched (negative authz)
 
   await harness.app.stop();
 });
+
+
+test("!setlink validates usage, th<level> syntax, and level range 8-30 (S10)", async () => {
+  const commands = loadCommandsFile();
+  const store = createFakeStore();
+  const texts = createTexts(commands, { store, logger: createFakeLogger(), now: () => 2000 });
+  const sampleLink = "https://link.clashofclans.com/en?action=OpenLayout&id=TH19%3AWB%3ATEST";
+
+  assert.equal(await texts.handleSetLink({ argsText: "", userNo: 1001 }), "Usage: !setlink th<level> <link|default>");
+  assert.equal(
+    await texts.handleSetLink({ argsText: "19 " + sampleLink, userNo: 1001 }),
+    "Invalid Town Hall level. Use th<level> with a whole number from 8 to 30.\nUsage: !setlink th<level> <link|default>"
+  );
+  assert.equal(
+    await texts.handleSetLink({ argsText: "thabc " + sampleLink, userNo: 1001 }),
+    "Invalid Town Hall level. Use th<level> with a whole number from 8 to 30.\nUsage: !setlink th<level> <link|default>"
+  );
+  assert.equal(
+    await texts.handleSetLink({ argsText: "th7 " + sampleLink, userNo: 1001 }),
+    "Invalid Town Hall level (TH7). Level must be a whole number from 8 to 30."
+  );
+  assert.equal(
+    await texts.handleSetLink({ argsText: "th31 " + sampleLink, userNo: 1001 }),
+    "Invalid Town Hall level (TH31). Level must be a whole number from 8 to 30."
+  );
+  assert.equal(
+    await texts.handleSetLink({ argsText: "th19   ", userNo: 1001 }),
+    "Missing link or 'default'.\nUsage: !setlink th<level> <link|default>"
+  );
+  assert.equal(store.changes.length, 0);
+
+  // Boundary levels 8 and 30 are accepted.
+  assert.equal(await texts.handleSetLink({ argsText: `th8 ${sampleLink}`, userNo: 1001 }), "Saved the TH8 link.");
+  assert.equal(await texts.handleSetLink({ argsText: `th30 ${sampleLink}`, userNo: 1001 }), "Saved the TH30 link.");
+});
+
+test("!setlink adds TH19 first in !links, persists across restart, and resets default (S10)", async () => {
+  const store = createFakeStore();
+  const logger = createFakeLogger();
+  const first = createTestAppHarness({ store, logger });
+  const th19Link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH19%3AWB%3ANEW01";
+  const th15Custom = "https://link.clashofclans.com/en?action=OpenLayout&id=TH15%3AWB%3ACUST";
+  const startingTh15 = first.commands.baseLinks["15"];
+
+  await first.app.start();
+
+  const save19 = await first.sendChat(`!setlink TH19 ${th19Link}`, 1001);
+  assert.equal(save19.reply, "Saved the TH19 link.");
+  assert.equal(store.texts.get("th19"), th19Link);
+
+  const single19 = await first.sendChat("!th19", 2002);
+  assert.ok(single19.reply.includes(th19Link));
+  const spaced19 = await first.sendChat("!th 19", 2002);
+  assert.ok(spaced19.reply.includes(th19Link));
+
+  const allLinks = await first.sendChat("!links", 2002);
+  assert.ok(allLinks.reply.indexOf("TH19") !== -1);
+  assert.ok(allLinks.reply.indexOf("TH19") < allLinks.reply.indexOf("TH18"));
+  assert.ok(allLinks.reply.includes(th19Link));
+
+  const save15 = await first.sendChat(`!setlink th15 ${th15Custom}`, 1001);
+  assert.equal(save15.reply, "Saved the TH15 link.");
+
+  await first.app.stop();
+
+  // Restart with the same store.
+  const second = createTestAppHarness({ store, logger });
+  await second.app.start();
+
+  const th19AfterRestart = await second.sendChat("!th19", 2002);
+  assert.ok(th19AfterRestart.reply.includes(th19Link));
+  const th15AfterRestart = await second.sendChat("!th15", 2002);
+  assert.ok(th15AfterRestart.reply.includes(th15Custom));
+
+  // Reset TH15 (exists in commands.json) -> restores starting link.
+  const reset15 = await second.sendChat("!setlink th15 default", 1001);
+  assert.equal(reset15.reply, "Back to the starting TH15 link.");
+  assert.ok((await second.sendChat("!th15", 2002)).reply.includes(startingTh15));
+  assert.equal(store.texts.has("th15"), false);
+
+  // Reset TH19 (not in commands.json) -> removes link completely.
+  const reset19 = await second.sendChat("!setlink th19 default", 1001);
+  assert.equal(reset19.reply, "Removed the saved TH19 link.");
+  assert.equal(store.texts.has("th19"), false);
+
+  const linksAfterReset = await second.sendChat("!links", 2002);
+  assert.ok(!linksAfterReset.reply.includes("TH19"));
+  assert.ok(!(await second.sendChat("!th19", 2002)).reply.includes(th19Link));
+
+  await second.app.stop();
+});
+
+test("!setlink rejects non-Clash URLs, spaces, control chars, >300 chars, and preserves links on DB outage", async () => {
+  const commands = loadCommandsFile();
+  const store = createFakeStore();
+  const texts = createTexts(commands, { store, logger: createFakeLogger(), now: () => 3000 });
+  const startingTh15 = commands.baseLinks["15"];
+
+  const badLinks = [
+    ["https://example.com/en?action=OpenLayout", "must start with https://link.clashofclans.com/"],
+    ["http://link.clashofclans.com/en?action=OpenLayout", "must start with https://link.clashofclans.com/"],
+    ["javascript:alert(1)", "must start with https://link.clashofclans.com/"],
+    ["https://link.clashofclans.com/", "must be a full https://link.clashofclans.com/ link"],
+    ["https://link.clashofclans.com/en?action=Open Layout", "cannot contain spaces"],
+    ["https://link.clashofclans.com/en\x07?a=1", "cannot contain control characters"],
+  ];
+
+  for (const [link, expectedFragment] of badLinks) {
+    const reply = await texts.handleSetLink({ argsText: `th15 ${link}`, userNo: 1001 });
+    assert.ok(reply.includes(expectedFragment), `Expected '${expectedFragment}' in '${reply}'`);
+  }
+  assert.ok(texts.getSingleLinkReply("15").includes(startingTh15));
+  assert.equal(store.changes.length, 0);
+
+  // Length boundary: 300 chars succeeds, 301 chars fails.
+  const prefix = "https://link.clashofclans.com/en?id=";
+  const exact300 = prefix + "x".repeat(300 - prefix.length);
+  const over300 = prefix + "y".repeat(301 - prefix.length);
+
+  assert.equal(await texts.handleSetLink({ argsText: `th15 ${exact300}`, userNo: 1001 }), "Saved the TH15 link.");
+  assert.ok(texts.getSingleLinkReply("15").includes(exact300));
+
+  const tooLongReply = await texts.handleSetLink({ argsText: `th15 ${over300}`, userNo: 1001 });
+  assert.ok(tooLongReply.includes("too long (301 chars; max 300)"));
+  assert.ok(texts.getSingleLinkReply("15").includes(exact300));
+
+  // Store outage keeps existing override intact on save and reset.
+  const failingStore = createFakeStore({ failOnWrite: true, failOnDelete: true });
+  const textsOutage = createTexts(commands, {
+    store: failingStore,
+    logger: createFakeLogger(),
+    now: () => 3000,
+  });
+  textsOutage.setOverride("th19", "https://link.clashofclans.com/en?id=EXISTING");
+
+  assert.equal(
+    await textsOutage.handleSetLink({ argsText: `th19 ${exact300}`, userNo: 1001 }),
+    "Nothing was saved: database is not available right now."
+  );
+  assert.ok(textsOutage.getSingleLinkReply("19").includes("EXISTING"));
+
+  assert.equal(
+    await textsOutage.handleSetLink({ argsText: "th19 default", userNo: 1001 }),
+    "Nothing was saved: database is not available right now."
+  );
+  assert.ok(textsOutage.getSingleLinkReply("19").includes("EXISTING"));
+});
+
+test("non-admin cannot run !setlink and store remains untouched (negative authz)", async () => {
+  const store = createFakeStore();
+  const harness = createTestAppHarness({ store, adminUserNos: [1001] });
+  await harness.app.start();
+
+  const reply = await harness.sendChat(
+    "!setlink th19 https://link.clashofclans.com/en?action=OpenLayout&id=HACKED",
+    2002
+  );
+  assert.equal(reply.reply, "Unavailable command. Use !help for list of commands.");
+  assert.equal(store.texts.size, 0);
+  assert.equal(store.changes.length, 0);
+
+  const th19Reply = await harness.sendChat("!th19", 2002);
+  assert.ok(!th19Reply.reply.includes("HACKED"));
+
+  await harness.app.stop();
+});
