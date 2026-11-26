@@ -12,6 +12,7 @@ const { createStore } = require("./store");
 const { createClashClient } = require("./clash");
 const { createClansHandler } = require("./cwl/clans");
 const { createWatcher } = require("./cwl/watcher");
+const { createWeightChecker } = require("./weight");
 
 function createApp(deps = {}) {
   const logger = deps.logger || defaultLogger;
@@ -61,6 +62,15 @@ function createApp(deps = {}) {
       leagueSpots: commands.leagueSpots,
       getCachedClan: watcher.getCachedClan,
     });
+  const weightChecker =
+    deps.weightChecker ||
+    createWeightChecker({
+      weightListUrl: config.WEIGHT_LIST_URL,
+      store,
+      getCachedClan: watcher.getCachedClan,
+      logger,
+      fetch: deps.fetch,
+    });
 
   const health = createHealth({
     startedAt: nowFn(),
@@ -88,6 +98,7 @@ function createApp(deps = {}) {
       cwlth: clansHandler.handleCwlTh,
       settext: texts.handleSetText,
       setlink: texts.handleSetLink,
+      checkweight: weightChecker.handleCheckWeight,
       ...(deps.handlers || {}),
     },
   });
