@@ -30,16 +30,16 @@ npm --prefix bot test
 | `router.test.js` | 7 | `bot/content/commands.json` startup validation, `!`/`;` command recognition, ignored inputs, public replies, `!links`/`!th` sorting and errors, unknown commands, non-admin refusal on every admin command |
 | `rules.test.js` | 7 | Master 1 / Master 2 / Master 3 / fallback spot counting, Leader/Co-Leader exclusion, Master 1 Town Hall filter (`18`/`19`), overflow capping, CWL month calculation (`UTC + 5 days`), monthly locks & 60-day prune cutoff, description rule, and full 6-step clan state priority order |
 | `store.test.js` | 5 | D1 schema initialization, clan CRUD + `clan_state` cascade, lock/alert idempotency, text/setting overrides, audit log without text bodies, parameterized REST requests, outages/timeouts/recovery, secret non-leakage |
-| `texts.test.js` | 4 | `!settext` usage for all 6 text names, multiline save + immediate update + restart persistence, `default` reset, empty/`2000`-char/control-char/outage guards, non-admin refusal |
+| `texts.test.js` | 8 | `!settext` & `!setlink` usage (`8`–`30`), immediate `!links`/`!th` updates + restart persistence, `default` resets, URL/length/space/control-char/outage guards, non-admin refusal |
 | `watcher.test.js` | 7 | Basic clan states, 2-minute watcher refresh (clan + CWL group) + stale cache retention + pruning, monthly lock idempotency across restarts & month rollover, one-time `"clan is full"` alerts + started/`ALERT_CHANNEL_ID` gating + 10-minute retry/`missed` logging, `!cwlclans` ordering/link-only-for-Open/CWL started & finished/staleness/outage behavior, `createApp` lifecycle |
 | `ws.test.js` | 11 | Frame decoding (keepalives, `10100` auth, `93001` & legacy `29001` chats, `>64 KB` / `>10,000` char guards, log sanitization), encoders, browser headers, refused login + 3-fast-fail lockout, cooldown/cap/spacing/echo, async error isolation |
 
 ### Expected passing output
 
 ```text
-ℹ tests 62
+ℹ tests 66
 ℹ suites 0
-ℹ pass 62
+ℹ pass 66
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

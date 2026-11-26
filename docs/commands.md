@@ -136,7 +136,7 @@ Only BAND user numbers listed in `ADMIN_USER_NOS` can run these commands.
 | `!cwlnotstarted` | `!cwlnotstarted <clan> [...]` | Marks clan(s) as CWL not started for the current CWL month | Active |
 | `!cwlth<level>` | `!cwlth<level>` or `!cwlth <level>` | Sets the Master 1 Town Hall level (`8`–`30`) | Active |
 | `!settext` | `!settext <name> <text\|default>` | Updates or resets one of the 6 bot texts | Active |
-| `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Stubbed (`setlink is not set up yet.`) |
+| `!setlink` | `!setlink th<level> <url\|default>` | Adds, updates, or resets a Town Hall base link | Active |
 | `!checkweight` | `!checkweight` | Checks Master 1 counted members against the war weight list | Stubbed (`checkweight is not set up yet.`) |
 
 ### Examples of active admin replies
@@ -206,6 +206,17 @@ Passing `default` deletes the saved override and restores the starting text from
 Back to the starting text: guide
 ```
 Texts longer than `2000` characters, empty texts, or texts containing control characters other than line breaks are refused without modifying saved state. If the database is unreachable, the existing reply stays active.
+
+#### `!setlink th<level> <link|default>`
+Adds, updates, or resets a Town Hall (`8`–`30`) base link in `texts`, updating `!links` and `!th<level>` immediately and across restarts:
+```text
+Saved the TH19 link.
+```
+The link must start with `https://link.clashofclans.com/`, contain no spaces or control characters, and be at most `300` characters. Passing `default` removes the saved link and falls back to `bot/content/commands.json` (if that level has a starting link):
+```text
+Back to the starting TH15 link.
+```
+If the level has no starting link in `bot/content/commands.json`, it is removed completely (`Removed the saved TH19 link.`). Invalid links, out-of-range levels (`<8` or `>30`), or database outages leave the active links untouched.
 
 Possible per-chat states reported by `!status`:
 - `connected` — WebSocket is open and authenticated with a session ID (`sid`).
