@@ -199,3 +199,23 @@ test("createApp wires router, health server, and !status command end-to-end", as
     await app.stop();
   }
 });
+
+test("HTTP server sets strict security headers on health, live, 404, and 405 responses", () => {
+  const health = createHealth({ startedAt: 1000, now: () => 2000 });
+  const requests = [
+    { method: "GET", url: "/health" },
+    { method: "GET", url: "/live" },
+    { method: "GET", url: "/unknown" },
+    { method: "POST", url: "/health" },
+  ];
+
+  for (const req of requests) {
+    const res = mockRes();
+    health.handleHttpRequest(req, res);
+    assert.equal(res.headers["X-Content-Type-Options"], "nosniff");
+    assert.equal(res.headers["Cache-Control"], "no-store");
+    assert.equal(res.headers["X-Frame-Options"], "DENY");
+    assert.equal(res.headers["Content-Security-Policy"], "default-src 'none'");
+    assert.equal(res.headers["Referrer-Policy"], "no-referrer");
+  }
+});

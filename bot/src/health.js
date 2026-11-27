@@ -5,6 +5,9 @@ const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 const SECURITY_HEADERS = {
   "Content-Type": "text/plain; charset=utf-8",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "default-src 'none'",
+  "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store",
 };
 
