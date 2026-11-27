@@ -103,7 +103,10 @@ function createConnection(deps = {}) {
     state.didOpen = false;
     setStatus(state, "disconnected");
 
-    const socket = new WebSocket(CONFIG.WS_URL, { headers: HEADERS });
+    const socket = new WebSocket(CONFIG.WS_URL, {
+      headers: HEADERS,
+      maxPayload: protocol.MAX_FRAME_BYTES,
+    });
     state.ws = socket;
 
     socket.on("open", () => {
@@ -123,6 +126,7 @@ function createConnection(deps = {}) {
       if (decoded.type === "auth") {
         if (!decoded.sid) {
           state.loginRefused = true;
+          stopHeartbeat(state);
           recordLoginFailure(state.channelId, "auth reply carried no session id");
           logger.error(
             `Auth reply for channel ${state.channelId} carried no sid — check AUTH_TOKEN and BOT_USER_NO in the env`
@@ -194,6 +198,17 @@ function createConnection(deps = {}) {
     });
   }
 
+  function safeSocketSend(state, socket, payload, context) {
+    try {
+      socket.send(JSON.stringify(payload));
+      return true;
+    } catch (err) {
+      const message = err && err.message ? err.message : "unknown send error";
+      logger.warn(`Failed to send ${context} frame for channel ${state.channelId}: ${message}`);
+      return false;
+    }
+  }
+
   // ============================================================
   // AUTH HANDSHAKE
   // ============================================================
@@ -209,23 +224,26 @@ function createConnection(deps = {}) {
       CONFIG.BOT_USER_NO,
       CONFIG.AUTH_TOKEN
     );
-    socket.send(JSON.stringify(payload));
-    logger.info(`Sent auth handshake for channel ${state.channelId}, waiting for session...`);
+    if (safeSocketSend(state, socket, payload, "auth")) {
+      logger.info(`Sent auth handshake for channel ${state.channelId}, waiting for session...`);
+    }
   }
 
   // Ask BAND to start pushing chat events. Without this the socket stays open
   // and silent. Sent as a pair right after the 10100 auth reply, continuing
   // the tid sequence the handshake started at 1.
   function subscribe(state, socket) {
-    socket.send(
-      JSON.stringify(
-        protocol.encodeSubscribe(state.currentSid, 1, ++state.tid, state.channelId)
-      )
+    safeSocketSend(
+      state,
+      socket,
+      protocol.encodeSubscribe(state.currentSid, 1, ++state.tid, state.channelId),
+      "subscribe"
     );
-    socket.send(
-      JSON.stringify(
-        protocol.encodeSubscribe(state.currentSid, 3, ++state.tid, state.channelId)
-      )
+    safeSocketSend(
+      state,
+      socket,
+      protocol.encodeSubscribe(state.currentSid, 3, ++state.tid, state.channelId),
+      "subscribe"
     );
   }
 
@@ -253,7 +271,7 @@ function createConnection(deps = {}) {
     state.heartbeatTimer = setPeriodic(() => {
       const openState = WebSocket.OPEN !== undefined ? WebSocket.OPEN : 1;
       if (state.ws === socket && socket.readyState === openState) {
-        socket.send(JSON.stringify({ ver: "2", cmd: 0 }));
+        safeSocketSend(state, socket, { ver: "2", cmd: 0 }, "heartbeat");
       }
     }, CONFIG.HEARTBEAT_INTERVAL);
   }
@@ -275,29 +293,36 @@ function createConnection(deps = {}) {
     }
   }
 
-  // Public send: decides whether to accept the reply, then queues it.
-  function send(channelId, text, meta = {}) {
-    if (closed || typeof text !== "string" || text.length === 0) return;
-
-    const { userNo, command } = meta;
+  function consumeCooldown(userNo, command) {
+    if (userNo == null || !command) return true;
     const now = nowFn();
+    pruneCooldowns(now);
+    const key = `${userNo}:${command}`;
+    const last = cooldowns.get(key) || 0;
+    if (now - last < CONFIG.COOLDOWN_MS) {
+      logger.debug(`[COOLDOWN] dropped ${command} for user ${userNo}`);
+      return false;
+    }
+    cooldowns.set(key, now);
+    return true;
+  }
+
+  // Public send: decides whether to accept the reply, then queues it.
+  // Returns true if accepted/queued, false if dropped.
+  function send(channelId, text, meta = {}) {
+    if (closed || typeof text !== "string" || text.length === 0) return false;
+
+    const { userNo, command, priority, cooldownChecked } = meta;
 
     // Per-user per-command cooldown: drop repeats within COOLDOWN_MS.
-    if (userNo != null && command) {
-      pruneCooldowns(now);
-      const key = `${userNo}:${command}`;
-      const last = cooldowns.get(key) || 0;
-      if (now - last < CONFIG.COOLDOWN_MS) {
-        logger.debug(`[COOLDOWN] dropped ${command} for user ${userNo}`);
-        return;
-      }
-      cooldowns.set(key, now);
+    if (!cooldownChecked && !consumeCooldown(userNo, command)) {
+      return false;
     }
 
-    // Per-channel cap: at most MAX_SENDS_PER_MIN in any rolling minute.
-    if (!allowChannelSend(channelId)) {
+    // Per-channel cap: at most MAX_SENDS_PER_MIN in any rolling minute (alerts are exempt).
+    if (priority !== "alert" && !allowChannelSend(channelId)) {
       logger.debug(`[RATELIMIT] channel ${channelId} over cap — dropped a reply`);
-      return;
+      return false;
     }
 
     sendQueue.push({
@@ -307,6 +332,7 @@ function createConnection(deps = {}) {
       mentionUserNoList: meta.mentionUserNoList,
     });
     drain();
+    return true;
   }
 
   // Count sends per channel over the last 60s; allow or reject this one.
@@ -376,8 +402,11 @@ function createConnection(deps = {}) {
       msgTid,
       options
     );
-    state.ws.send(JSON.stringify(payload));
-    logger.info(`[SENT] reply sent to ${channelId} (${text.length} chars)`);
+    if (safeSocketSend(state, state.ws, payload, "chat")) {
+      logger.info(`[SENT] reply sent to ${channelId} (${text.length} chars)`);
+    } else {
+      sentMsgTids.delete(msgTid);
+    }
   }
 
   // True if this msgTid is one of ours (an echo of a message we sent).
@@ -455,6 +484,7 @@ function createConnection(deps = {}) {
     connect,
     close,
     onChat,
+    consumeCooldown,
     send,
     hasSentMsgTid,
     getStatus,

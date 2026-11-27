@@ -431,3 +431,68 @@ test("connection catches async errors thrown by chatHandler without crashing", a
   assert.ok(logger.entries.some(([level, msg]) => level === "error" && msg.includes("handler boom")));
   conn.close();
 });
+
+test("protocol.decode rejects non-digit uno strings", () => {
+  const logger = createFakeLogger();
+  for (const badUno of ["0x3e9", "1e3", " 123", "-5"]) {
+    const decoded = protocol.decode(
+      JSON.stringify({ cmd: 93001, bdy: { ct: "C-test1", uno: badUno, msg: "!ping", msgTid: 1 } }),
+      logger
+    );
+    assert.deepEqual(decoded, { type: "other" });
+  }
+});
+
+test("connection sets maxPayload, handles socket send throws, stops heartbeat without sid, and prioritizes alerts", () => {
+  const sockets = [];
+  const logger = createFakeLogger();
+  const timers = createFakeTimers();
+  const clock = 10000;
+
+  const conn = createConnection({
+    WebSocket: makeFakeWebSocketClass(sockets),
+    config: makeFakeConfig({ MAX_SENDS_PER_MIN: 1, COOLDOWN_MS: 5000, MIN_SEND_INTERVAL: 0 }),
+    logger,
+    protocol,
+    now: () => clock,
+    random: () => 0,
+    ...timers,
+  });
+
+  conn.connect();
+  assert.equal(sockets[0].options.maxPayload, protocol.MAX_FRAME_BYTES);
+
+  // Sync send failure on open handshake and heartbeat logs warnings without crashing.
+  const origSend = sockets[0].send.bind(sockets[0]);
+  sockets[0].send = () => {
+    throw new Error("socket write failed");
+  };
+  sockets[0].emit("open");
+  assert.equal(timers.intervals.size, 1);
+  for (const interval of timers.intervals.values()) {
+    interval.fn();
+  }
+  assert.ok(logger.entries.some(([level, msg]) => level === "warn" && msg.includes("auth frame")));
+  assert.ok(logger.entries.some(([level, msg]) => level === "warn" && msg.includes("heartbeat frame")));
+
+  // Receiving 10100 without sid stops heartbeat timer.
+  sockets[0].send = origSend;
+  sockets[0].emit("message", JSON.stringify({ cmd: 10100, bdy: {} }));
+  assert.equal(timers.intervals.size, 0);
+
+  // Establish session, saturate MAX_SENDS_PER_MIN=1, verify priority alert still sends.
+  sockets[0].emit("message", JSON.stringify({ cmd: 10100, bdy: { sid: "sid-ok" } }));
+  assert.equal(conn.send("C-test1", "Normal 1", { userNo: 10, command: "ping" }), true);
+  assert.equal(conn.send("C-test1", "Dropped normal", { userNo: 11, command: "ping" }), false);
+  assert.equal(conn.send("C-test1", "Priority alert!", { priority: "alert" }), true);
+
+  // Simulate throw during queued transmit drain without crashing process.
+  timers.runAllTimeouts();
+  sockets[0].send = () => {
+    throw new Error("drain write boom");
+  };
+  timers.runAllTimeouts();
+  assert.ok(logger.entries.some(([level, msg]) => level === "warn" && msg.includes("chat frame")));
+
+  conn.close();
+});

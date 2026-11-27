@@ -19,6 +19,7 @@ const MAX_FRAME_BYTES = 65536;
 const MAX_CHAT_TEXT_LENGTH = 10000;
 const MAX_CHANNEL_ID_LENGTH = 128;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/g;
+const DIGITS_RE = /^\d+$/;
 
 function sanitizeLogCmd(cmd) {
   return String(cmd).replace(CONTROL_CHARS_RE, "").slice(0, 32);
@@ -99,8 +100,10 @@ function decode(raw, log = getLogger()) {
       typeof rawChannelId === "string" || typeof rawChannelId === "number"
         ? String(rawChannelId)
         : "";
-    const userNo = Number(bdy.uno);
-    const hasValidUserNoType = typeof bdy.uno === "string" || typeof bdy.uno === "number";
+    const isDecimalUserNo =
+      typeof bdy.uno === "number" ||
+      (typeof bdy.uno === "string" && DIGITS_RE.test(bdy.uno));
+    const userNo = isDecimalUserNo ? Number(bdy.uno) : NaN;
 
     // BAND is an external trust boundary. Ignore malformed chat frames before
     // they reach the router rather than letting unexpected types crash it.
@@ -111,7 +114,6 @@ function decode(raw, log = getLogger()) {
       typeof bdy.msg !== "string" ||
       bdy.msg.length === 0 ||
       bdy.msg.length > MAX_CHAT_TEXT_LENGTH ||
-      !hasValidUserNoType ||
       !Number.isSafeInteger(userNo) ||
       userNo <= 0
     ) {
