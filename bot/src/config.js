@@ -1,7 +1,9 @@
 // Reads, validates, and freezes bot configuration and startup content rules (SPECS S3, S13).
 
 const fs = require("node:fs");
+const net = require("node:net");
 const path = require("node:path");
+const { validateClashLink } = require("./texts");
 
 const CHANNEL_ID_RE = /^C-[A-Za-z0-9]+$/;
 const DIGITS_RE = /^\d+$/;
@@ -10,7 +12,6 @@ const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const VALID_LOG_LEVELS = new Set(["DEBUG", "INFO", "WARN", "ERROR"]);
 const REQUIRED_TEXT_KEYS = ["help", "cwl", "clans", "guide", "bonus", "fwa"];
 const REQUIRED_TEMPLATE_KEYS = ["linksHeader", "thSingleFormat", "thListFormat", "invalidTh", "unknownCommand"];
-const COC_LINK_PREFIX = "https://link.clashofclans.com/";
 
 const FIXED = Object.freeze({
   COC_API_BASE_URL: "https://cocproxy.royaleapi.dev/v1",
@@ -99,7 +100,66 @@ function validateIdSetting(raw, fieldName, required) {
   return str;
 }
 
-function validateHttpsUrl(raw, fieldName, expectedProtocol = "https:") {
+function isDisallowedIpv4(ip) {
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b, c] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isDisallowedPublicHostname(rawHostname) {
+  const host = String(rawHostname || "")
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
+  if (!host) return true;
+
+  const ipType = net.isIP(host);
+  if (ipType === 4) {
+    return isDisallowedIpv4(host);
+  }
+  if (ipType === 6) {
+    if (host === "::" || host === "::1") return true;
+    if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(host)) return true;
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(host);
+    if (mappedHex) {
+      const hi = Number.parseInt(mappedHex[1], 16);
+      const lo = Number.parseInt(mappedHex[2], 16);
+      const v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+      return isDisallowedIpv4(v4);
+    }
+    if (host.startsWith("::ffff:")) {
+      const tail = host.slice(7);
+      if (net.isIPv4(tail)) return isDisallowedIpv4(tail);
+      return true;
+    }
+    return false;
+  }
+
+  if (
+    !host.includes(".") ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".arpa")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function validateHttpsUrl(raw, fieldName, expectedProtocol = "https:", options = {}) {
   const str = typeof raw === "string" ? raw.trim() : "";
   if (!str) return "";
   if (CONTROL_CHARS_RE.test(str) || /\s/.test(str)) {
@@ -114,7 +174,17 @@ function validateHttpsUrl(raw, fieldName, expectedProtocol = "https:") {
   if (parsed.protocol !== expectedProtocol) {
     throw new Error(`Invalid ${fieldName}: must use ${expectedProtocol}//.`);
   }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Invalid ${fieldName}: must not contain embedded credentials.`);
+  }
+  if (options.requirePublicHost && isDisallowedPublicHostname(parsed.hostname)) {
+    throw new Error(`Invalid ${fieldName}: host must be a public address.`);
+  }
   return str;
+}
+
+function validatePublicHttpsUrl(raw, fieldName = "URL") {
+  return validateHttpsUrl(raw, fieldName, "https:", { requirePublicHost: true });
 }
 
 function validateEnv(env = process.env, options = {}) {
@@ -142,7 +212,7 @@ function validateEnv(env = process.env, options = {}) {
   const D1_DATABASE_ID = validateIdSetting(env.D1_DATABASE_ID, "D1_DATABASE_ID", requirePhase2);
   const D1_API_TOKEN = validateSecretString(env.D1_API_TOKEN, "D1_API_TOKEN", requirePhase2);
 
-  const WEIGHT_LIST_URL = validateHttpsUrl(env.WEIGHT_LIST_URL, "WEIGHT_LIST_URL", "https:");
+  const WEIGHT_LIST_URL = validatePublicHttpsUrl(env.WEIGHT_LIST_URL, "WEIGHT_LIST_URL");
   const WS_URL = validateHttpsUrl(env.WS_URL, "WS_URL", "wss:");
 
   const rawPort = typeof env.PORT === "string" ? env.PORT.trim() : "";
@@ -216,13 +286,7 @@ function validateCommandsConfig(data) {
     if (!Number.isSafeInteger(level) || level < 8 || level > 30) {
       throw new Error(`Invalid commands.json: baseLinks level ${levelKey} must be between 8 and 30.`);
     }
-    if (
-      typeof link !== "string" ||
-      !link.startsWith(COC_LINK_PREFIX) ||
-      /\s/.test(link) ||
-      CONTROL_CHARS_RE.test(link) ||
-      link.length > 300
-    ) {
+    if (typeof link !== "string" || validateClashLink(link) !== null) {
       throw new Error(`Invalid commands.json: baseLinks.${levelKey} must be a valid Clash of Clans link.`);
     }
   }
@@ -287,6 +351,7 @@ function getSecretValues(config) {
 
 module.exports = {
   FIXED,
+  validatePublicHttpsUrl,
   validateEnv,
   validateCommandsConfig,
   loadCommandsFile,

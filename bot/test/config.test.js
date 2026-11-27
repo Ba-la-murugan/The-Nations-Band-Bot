@@ -116,4 +116,29 @@ test("validateCommandsConfig accepts valid content and catches missing text, bad
   const badSpots = validCommands();
   badSpots.leagueSpots["Master League I"] = 51;
   assert.throws(() => validateCommandsConfig(badSpots), /1 to 50/);
+
+  const bareClashLink = validCommands();
+  bareClashLink.baseLinks[18] = "https://link.clashofclans.com/";
+  assert.throws(() => validateCommandsConfig(bareClashLink), /baseLinks\.18/);
+});
+
+test("validateEnv rejects private, loopback, metadata, obfuscated IP, and credential URLs in WEIGHT_LIST_URL", () => {
+  const disallowedUrls = [
+    "https://127.0.0.1/sheet.csv",
+    "https://localhost/sheet.csv",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.5/sheet.csv",
+    "https://192.168.1.10/sheet.csv",
+    "https://[::1]/sheet.csv",
+    "https://2130706433/sheet.csv",
+    "https://user:pass@docs.google.com/spreadsheets/d/abc/export",
+  ];
+
+  for (const url of disallowedUrls) {
+    assert.throws(
+      () => validateEnv(validPhase1Env({ WEIGHT_LIST_URL: url })),
+      /WEIGHT_LIST_URL/,
+      `Expected rejection for ${url}`
+    );
+  }
 });

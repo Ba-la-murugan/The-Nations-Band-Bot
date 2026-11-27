@@ -29,6 +29,9 @@ function splitFirstToken(argsText) {
 }
 
 function validateClashLink(link) {
+  if (typeof link !== "string") {
+    return `Invalid link: must start with ${COC_LINK_PREFIX}. Nothing was saved.`;
+  }
   if (/\s/.test(link)) {
     return "Invalid link: links cannot contain spaces. Nothing was saved.";
   }
@@ -56,6 +59,30 @@ function validateClashLink(link) {
   return null;
 }
 
+function isValidOverrideEntry(name, value) {
+  if (typeof name !== "string" || typeof value !== "string") return false;
+  if (EDITABLE_TEXT_SET.has(name)) {
+    const normalized = value.replace(/\r\n/g, "\n");
+    return (
+      normalized.trim().length > 0 &&
+      normalized.length <= MAX_TEXT_LENGTH &&
+      !normalized.includes("\r") &&
+      !NON_LINEBREAK_CONTROL_RE.test(normalized)
+    );
+  }
+  const match = /^th(\d+)$/.exec(name);
+  if (match) {
+    const level = Number(match[1]);
+    return (
+      Number.isSafeInteger(level) &&
+      level >= MIN_TH_LEVEL &&
+      level <= MAX_TH_LEVEL &&
+      validateClashLink(value) === null
+    );
+  }
+  return false;
+}
+
 function createTexts(commandsData, deps = {}) {
   const defaultResponses = commandsData.responses || {};
   const defaultBaseLinks = commandsData.baseLinks || {};
@@ -74,9 +101,28 @@ function createTexts(commandsData, deps = {}) {
   function setOverride(name, value) {
     if (value === null || value === undefined) {
       overrides.delete(name);
-    } else {
-      overrides.set(name, value);
+      return true;
     }
+    if (!isValidOverrideEntry(name, value)) {
+      logger.warn(`Ignored invalid stored override '${String(name).replace(CONTROL_CHARS_RE, "")}'.`);
+      return false;
+    }
+    const stored = EDITABLE_TEXT_SET.has(name) ? value.replace(/\r\n/g, "\n") : value;
+    overrides.set(name, stored);
+    return true;
+  }
+
+  function loadSavedOverrides(savedEntries = []) {
+    let loaded = 0;
+    if (!Array.isArray(savedEntries)) return loaded;
+    for (const entry of savedEntries) {
+      if (entry && typeof entry.name === "string" && typeof entry.value === "string") {
+        if (setOverride(entry.name, entry.value)) {
+          loaded += 1;
+        }
+      }
+    }
+    return loaded;
   }
 
   function getText(name) {
@@ -276,6 +322,7 @@ function createTexts(commandsData, deps = {}) {
     getText,
     getTemplate,
     setOverride,
+    loadSavedOverrides,
     getAllLinksReply,
     getSingleLinkReply,
     getUnknownCommandReply,
@@ -285,4 +332,8 @@ function createTexts(commandsData, deps = {}) {
   };
 }
 
-module.exports = { createTexts };
+module.exports = {
+  createTexts,
+  validateClashLink,
+  isValidOverrideEntry,
+};
