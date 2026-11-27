@@ -498,3 +498,21 @@ test("createApp boots and loads saved texts from store, and stays online with de
     await appDown.stop();
   }
 });
+
+test("store rejects addClans batches exceeding MAX_CLANS=20 before sending any query", async () => {
+  const fake = createFakeD1Fetch();
+  const store = createStore({
+    config: SAMPLE_CONFIG,
+    logger: createSilentLogger(),
+    fetch: fake.fetch,
+    now: () => 10000,
+  });
+
+  const batch21 = Array.from({ length: 21 }, (_, idx) => ({
+    tag: `#2PYL0${String(idx).padStart(2, "0")}`,
+    name: `Clan ${idx}`,
+  }));
+
+  await assert.rejects(() => store.addClans(batch21, 1001), RangeError);
+  assert.equal(fake.requests.length, 0);
+});

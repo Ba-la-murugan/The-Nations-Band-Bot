@@ -2,6 +2,7 @@
 // change audit log, and outage health tracking (SPECS S12, FR-19, FR-23, NFR-03, NFR-09, NFR-11).
 
 const DEFAULT_TIMEOUT_MS = 10000;
+const MAX_CLANS = 20;
 const CLAN_TAG_RE = /^#[0289PYLQGRJCUV]{3,12}$/;
 const CWL_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
@@ -302,6 +303,9 @@ function createStore(deps = {}) {
     const ts = assertTimestamp(nowMs);
     if (!Array.isArray(clansToAdd)) {
       throw new TypeError("clansToAdd must be an array.");
+    }
+    if (clansToAdd.length > MAX_CLANS) {
+      throw new RangeError(`Cannot add more than ${MAX_CLANS} clans at once.`);
     }
     if (clansToAdd.length === 0) return [];
 
