@@ -83,7 +83,7 @@ function formatAdminList() {
   return lines.join("\n");
 }
 
-function createRouter({ botUserNo, permissions, texts, logger, handlers = {}, hasSentMsgTid }) {
+function createRouter({ botUserNo, permissions, texts, logger, handlers = {}, hasSentMsgTid, consumeCooldown }) {
   function defaultHandler(name) {
     return handlers[name] || (async () => `${name} is not set up yet.`);
   }
@@ -142,11 +142,19 @@ function createRouter({ botUserNo, permissions, texts, logger, handlers = {}, ha
     const parsed = parseCommand(message.text);
     if (!parsed) return false;
 
-    const { commandKey, reply } = await resolveReply(parsed, message);
+    const spec = ALIAS_MAP.get(parsed.canonical);
+    const commandKey = spec ? spec.name : parsed.word;
+    const cooldownChecked = typeof consumeCooldown === "function";
+    if (cooldownChecked && !consumeCooldown(message.userNo, commandKey)) {
+      return false;
+    }
+
+    const { reply } = await resolveReply(parsed, message);
     if (typeof reply === "string" && reply.length > 0) {
       sendFn(message.channelId, reply, {
         userNo: message.userNo,
         command: commandKey,
+        cooldownChecked,
       });
     }
     return true;

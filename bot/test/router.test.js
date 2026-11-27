@@ -16,7 +16,7 @@ function createFakeLogger() {
   };
 }
 
-function makeHarness({ adminUserNos = [1001], handlers = {}, hasSentMsgTid } = {}) {
+function makeHarness({ adminUserNos = [1001], handlers = {}, hasSentMsgTid, consumeCooldown } = {}) {
   const commandsData = loadCommandsFile();
   const texts = createTexts(commandsData);
   const permissions = createPermissions(adminUserNos);
@@ -30,6 +30,7 @@ function makeHarness({ adminUserNos = [1001], handlers = {}, hasSentMsgTid } = {
     logger,
     handlers,
     hasSentMsgTid,
+    consumeCooldown,
   });
 
   async function sendChat(text, userNo = 2002, extra = {}) {
@@ -174,19 +175,26 @@ test("non-admin gets Unavailable command for every admin command and handlers ar
     handlers: adminHandlers,
   });
 
-  const nonAdminAttempts = [
-    "!admin",
-    "!status",
-    "!addclan #2ABCDEFG",
-    "!removeclan 1",
-    "!cwlstarted 1",
-    "!cwlnotstarted 1",
-    "!cwlth19",
-    "!cwlth 19",
-    "!settext guide hacked",
-    "!setlink th19 https://link.clashofclans.com/test",
-    "!checkweight",
-  ];
+  const sampleAdminArgs = {
+    admin: "",
+    status: "",
+    addclan: " #2ABCDEFG",
+    removeclan: " 1",
+    cwlstarted: " 1",
+    cwlnotstarted: " 1",
+    cwlth: "19",
+    settext: " guide hacked",
+    setlink: " th19 https://link.clashofclans.com/test",
+    checkweight: "",
+  };
+  const nonAdminAttempts = [];
+  for (const spec of COMMAND_SPECS) {
+    if (spec.access !== "admin") continue;
+    nonAdminAttempts.push(`!${spec.name}${sampleAdminArgs[spec.name] || ""}`);
+    if (spec.name === "cwlth") {
+      nonAdminAttempts.push("!cwlth 19");
+    }
+  }
 
   for (const cmd of nonAdminAttempts) {
     const out = await sendChat(cmd, 2002);
@@ -228,4 +236,58 @@ test("admin can run !admin and delegated admin handlers", async () => {
   const thOut = await sendChat("!cwlth19", 1001);
   assert.equal(receivedCwlthArg, "19");
   assert.equal(thOut.reply, "Master 1 now counts only TH19 accounts.");
+});
+
+test("createRouter enforces consumeCooldown before running handlers and marks cooldownChecked", async () => {
+  let handlerCalls = 0;
+  let nowMs = 10000;
+  const cooldownMap = new Map();
+  const sentMeta = [];
+
+  const router = createRouter({
+    botUserNo: 9999,
+    permissions: createPermissions([1001]),
+    texts: createTexts(loadCommandsFile()),
+    logger: createFakeLogger(),
+    handlers: {
+      cwlclans: async () => {
+        handlerCalls += 1;
+        return "clans-reply";
+      },
+    },
+    consumeCooldown: (userNo, command) => {
+      const key = `${userNo}:${command}`;
+      const last = cooldownMap.get(key) || 0;
+      if (nowMs - last < 5000) return false;
+      cooldownMap.set(key, nowMs);
+      return true;
+    },
+  });
+
+  const sendSpy = (_ch, _reply, meta) => {
+    sentMeta.push(meta);
+  };
+
+  const first = await router.handleMessage(
+    { type: "chat", channelId: "C1", userNo: 2002, text: "!cwlclans", msgTid: "1" },
+    sendSpy
+  );
+  const second = await router.handleMessage(
+    { type: "chat", channelId: "C1", userNo: 2002, text: "!cwlclans", msgTid: "2" },
+    sendSpy
+  );
+
+  assert.equal(first, true);
+  assert.equal(second, false);
+  assert.equal(handlerCalls, 1);
+  assert.equal(sentMeta.length, 1);
+  assert.equal(sentMeta[0].cooldownChecked, true);
+
+  nowMs += 5000;
+  const third = await router.handleMessage(
+    { type: "chat", channelId: "C1", userNo: 2002, text: "!cwlclans", msgTid: "3" },
+    sendSpy
+  );
+  assert.equal(third, true);
+  assert.equal(handlerCalls, 2);
 });
