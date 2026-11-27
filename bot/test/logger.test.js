@@ -78,3 +78,37 @@ test("logger respects LOG_LEVEL filtering", () => {
   assert.equal(out.lines.length, 0);
   assert.equal(err.lines.length, 2);
 });
+
+test("logger redacts escaped JSON tokens, lowercase percent-encoded secrets, and ignores process.env.LOG_LEVEL", () => {
+  const prevLevel = process.env.LOG_LEVEL;
+  process.env.LOG_LEVEL = "DEBUG";
+  try {
+    const out = makeCaptureStream();
+    const err = makeCaptureStream();
+    const secret = "tok+with/special=chars";
+    const logger = createLogger({
+      secrets: [secret],
+      stdout: out.stream,
+      stderr: err.stream,
+    });
+
+    logger.debug("should not appear under default INFO level");
+    logger.info(
+      'payload \\"sid\\":\\"escaped-sid-secret\\" and \\"authTokenValue\\":\\"escaped-auth-secret\\"'
+    );
+    logger.info("lower encoded", encodeURIComponent(secret).toLowerCase());
+
+    const stdoutText = out.lines.join("");
+    assert.equal(stdoutText.includes("should not appear"), false);
+    assert.equal(stdoutText.includes("escaped-sid-secret"), false);
+    assert.equal(stdoutText.includes("escaped-auth-secret"), false);
+    assert.equal(stdoutText.includes(encodeURIComponent(secret).toLowerCase()), false);
+    assert.ok(stdoutText.includes("[REDACTED]"));
+  } finally {
+    if (prevLevel === undefined) {
+      delete process.env.LOG_LEVEL;
+    } else {
+      process.env.LOG_LEVEL = prevLevel;
+    }
+  }
+});

@@ -12,8 +12,8 @@ const LEVELS = {
 const CONTROL_AND_NEWLINES_RE = /[\r\n]+/g;
 const REMAINING_CONTROL_RE = /[\u0000-\u001f\u007f]/g;
 const BEARER_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
-const SID_JSON_RE = /("sid"\s*:\s*")[^"]+(")/gi;
-const AUTH_TKN_JSON_RE = /("authTokenValue"\s*:\s*")[^"]+(")/gi;
+const SID_JSON_RE = /(\\?"sid\\?"\s*:\s*\\?")[^"\\]+(\\?")/gi;
+const AUTH_TKN_JSON_RE = /(\\?"authTokenValue\\?"\s*:\s*\\?")[^"\\]+(\\?")/gi;
 
 function normalizeLevel(level) {
   if (typeof level !== "string") return "INFO";
@@ -31,7 +31,11 @@ function buildSecretVariants(secrets) {
 
     try {
       const encoded = encodeURIComponent(trimmed);
-      if (encoded.length >= 4 && encoded !== trimmed) variants.add(encoded);
+      if (encoded.length >= 4 && encoded !== trimmed) {
+        variants.add(encoded);
+        const lowerEncoded = encoded.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+        if (lowerEncoded !== encoded) variants.add(lowerEncoded);
+      }
     } catch {
       // Ignore malformed URI sequences.
     }
@@ -58,7 +62,7 @@ function formatArg(arg) {
 }
 
 function createLogger(options = {}) {
-  let currentLevel = normalizeLevel(options.level || process.env.LOG_LEVEL);
+  let currentLevel = normalizeLevel(options.level);
   let secretVariants = buildSecretVariants(options.secrets || []);
   const stdout = options.stdout || process.stdout;
   const stderr = options.stderr || process.stderr;
