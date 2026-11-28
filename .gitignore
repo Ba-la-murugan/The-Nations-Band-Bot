@@ -2,9 +2,10 @@
 /dev docs/
 /reference/
 /dev-secrets/
-/AGENTS.md
 /TODO.md
 /SESSION.md
+/INSTRUCTIONS.md
+/commands.md
 
 # Dependencies
 node_modules/
