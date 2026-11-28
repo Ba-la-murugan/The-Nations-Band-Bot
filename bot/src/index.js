@@ -33,7 +33,7 @@ function createApp(deps = {}) {
     WebSocket: deps.WebSocket,
   });
   const sendAlert =
-    deps.sendAlert || ((channelId, text) => connection.send(channelId, text));
+    deps.sendAlert || ((channelId, text) => connection.send(channelId, text, { priority: "alert" }));
   const isAlertChannelConnected =
     deps.isAlertChannelConnected ||
     ((channelId) =>
@@ -88,6 +88,8 @@ function createApp(deps = {}) {
     texts,
     logger,
     hasSentMsgTid: connection.hasSentMsgTid,
+    consumeCooldown:
+      typeof connection.consumeCooldown === "function" ? connection.consumeCooldown : null,
     handlers: {
       status: async () => health.formatStatusText(),
       addclan: clansHandler.handleAddClan,
@@ -106,18 +108,15 @@ function createApp(deps = {}) {
   connection.onChat((message) => router.handleMessage(message, connection.send));
 
   const server = (deps.createServer || http.createServer)(health.handleHttpRequest);
+  let stopped = false;
 
   async function syncStoreFromStartup() {
     if (!store.isConfigured()) return;
     try {
       await store.initSchema();
       const savedTexts = await store.listTexts();
-      for (const entry of savedTexts) {
-        if (entry && typeof entry.name === "string" && typeof entry.value === "string") {
-          texts.setOverride(entry.name, entry.value);
-        }
-      }
-      logger.info(`Database ready (${savedTexts.length} saved text/link override(s) loaded).`);
+      const loadedCount = texts.loadSavedOverrides(savedTexts);
+      logger.info(`Database ready (${loadedCount} saved text/link override(s) loaded).`);
     } catch {
       // Unreachable database must not stop the bot; commands fall back to commands.json (FR-23).
       logger.warn("Database unavailable at startup; continuing with commands.json defaults.");
@@ -125,10 +124,15 @@ function createApp(deps = {}) {
   }
 
   function start() {
+    stopped = false;
     return new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.PORT, () => {
         server.removeListener("error", reject);
+        if (stopped) {
+          server.close(() => resolve({ port: config.PORT }));
+          return;
+        }
         const address = server.address();
         const boundPort = address && typeof address === "object" ? address.port : config.PORT;
         logger.info(`HTTP server listening on port ${boundPort}`);
@@ -139,7 +143,9 @@ function createApp(deps = {}) {
           logger.warn("WS_URL is not configured; skipping BAND WebSocket connection.");
         }
         syncStoreFromStartup().finally(() => {
-          watcher.start();
+          if (!stopped) {
+            watcher.start();
+          }
           resolve({ port: boundPort });
         });
       });
@@ -147,6 +153,7 @@ function createApp(deps = {}) {
   }
 
   function stop() {
+    stopped = true;
     watcher.stop();
     connection.close();
     return new Promise((resolve) => {

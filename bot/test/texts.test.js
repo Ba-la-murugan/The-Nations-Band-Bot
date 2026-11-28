@@ -413,3 +413,29 @@ test("non-admin cannot run !setlink and store remains untouched (negative authz)
 
   await harness.app.stop();
 });
+
+test("createApp skips tampered or invalid saved overrides at startup without crashing or serving bad links", async () => {
+  const store = createFakeStore();
+  store.texts.set("th18", "https://evil.example/phish");
+  store.texts.set("th99", "https://link.clashofclans.com/en?id=TH99");
+  store.texts.set("unknown_key", "bad");
+  store.texts.set("guide", "bad\x07text");
+  store.texts.set("cwl", "x".repeat(2001));
+
+  const logger = createFakeLogger();
+  const harness = createTestAppHarness({ store, logger, adminUserNos: [1001] });
+  await harness.app.start();
+
+  const th18 = await harness.sendChat("!th18", 2002);
+  assert.equal(th18.reply.includes("evil.example"), false);
+  assert.ok(th18.reply.includes(harness.commands.baseLinks["18"]));
+
+  const guide = await harness.sendChat("!guide", 2002);
+  assert.equal(guide.reply.includes("\x07"), false);
+
+  const cwl = await harness.sendChat("!cwl", 2002);
+  assert.notEqual(cwl.reply, "x".repeat(2001));
+  assert.ok(logger.entries.some(([level, msg]) => level === "warn" && msg.includes("Ignored invalid")));
+
+  await harness.app.stop();
+});
