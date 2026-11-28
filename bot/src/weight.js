@@ -4,10 +4,12 @@ const { normalizeTag } = require("./clash");
 const { StoreUnavailableError } = require("./store");
 const { getCountedMembers, sanitizeClanDisplayName } = require("./cwl/rules");
 const { readMaster1ThSetting } = require("./cwl/watcher");
+const { validatePublicHttpsUrl } = require("./config");
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const MAX_SHEET_BYTES = 2 * 1024 * 1024;
 const MAX_MISSING_LINES = 30;
+const MAX_REDIRECTS = 5;
 const MASTER_LEAGUE_1 = "Master League I";
 
 function extractTagFromCell(rawCell) {
@@ -188,6 +190,17 @@ function createWeightChecker(deps = {}) {
   const getMaster1Th =
     deps.getMaster1Th || (() => readMaster1ThSetting(store));
 
+  function assertSafeRedirectUrl(rawUrl) {
+    try {
+      const checked = validatePublicHttpsUrl(rawUrl, "WEIGHT_LIST_URL");
+      if (!checked) throw new Error("empty_url");
+      return checked;
+    } catch {
+      logger.warn("War weight list download failed (non-HTTPS or unsafe redirect).");
+      throw new Error("insecure_redirect");
+    }
+  }
+
   async function downloadSheetTags() {
     if (typeof fetchFn !== "function") {
       throw new Error("fetch_unavailable");
@@ -197,11 +210,44 @@ function createWeightChecker(deps = {}) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const res = await fetchFn(weightListUrl, {
-        method: "GET",
-        redirect: "follow",
-        signal: controller.signal,
-      });
+      let currentUrl = assertSafeRedirectUrl(weightListUrl);
+      let res = null;
+
+      for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
+        res = await fetchFn(currentUrl, {
+          method: "GET",
+          redirect: "manual",
+          signal: controller.signal,
+        });
+
+        if (res && res.status >= 300 && res.status < 400) {
+          if (res.body && typeof res.body.cancel === "function") {
+            await res.body.cancel().catch(() => {});
+          }
+          const location =
+            res.headers && typeof res.headers.get === "function"
+              ? res.headers.get("location")
+              : "";
+          if (!location) {
+            logger.warn("War weight list download failed (non-HTTPS or unsafe redirect).");
+            throw new Error("insecure_redirect");
+          }
+          if (hops === MAX_REDIRECTS) {
+            logger.warn("War weight list download failed (too many redirects).");
+            throw new Error("too_many_redirects");
+          }
+          let resolvedLocation;
+          try {
+            resolvedLocation = new URL(location, currentUrl).toString();
+          } catch {
+            logger.warn("War weight list download failed (non-HTTPS or unsafe redirect).");
+            throw new Error("insecure_redirect");
+          }
+          currentUrl = assertSafeRedirectUrl(resolvedLocation);
+          continue;
+        }
+        break;
+      }
 
       if (!res || !res.ok) {
         const status = res && typeof res.status === "number" ? res.status : "unknown";
@@ -209,9 +255,16 @@ function createWeightChecker(deps = {}) {
         throw new Error("http_error");
       }
 
-      if (typeof res.url === "string" && res.url.length > 0 && !res.url.startsWith("https://")) {
-        logger.warn("War weight list download failed (non-HTTPS redirect).");
-        throw new Error("insecure_redirect");
+      if (typeof res.url === "string" && res.url.length > 0) {
+        try {
+          validatePublicHttpsUrl(res.url, "WEIGHT_LIST_URL");
+        } catch {
+          if (res.body && typeof res.body.cancel === "function") {
+            await res.body.cancel().catch(() => {});
+          }
+          logger.warn("War weight list download failed (non-HTTPS or unsafe redirect).");
+          throw new Error("insecure_redirect");
+        }
       }
 
       const contentType =
@@ -229,7 +282,9 @@ function createWeightChecker(deps = {}) {
         logger.warn("War weight list download failed (received HTML instead of CSV/TSV).");
       } else if (
         !err ||
-        (err.message !== "http_error" && err.message !== "insecure_redirect")
+        (err.message !== "http_error" &&
+          err.message !== "insecure_redirect" &&
+          err.message !== "too_many_redirects")
       ) {
         // Never include WEIGHT_LIST_URL or err.message in logs in case fetch error embeds URL.
         logger.warn("War weight list download failed (network error).");
@@ -245,6 +300,27 @@ function createWeightChecker(deps = {}) {
       return "The war weight list is not set up.";
     }
 
+    const hasConfiguredStore = Boolean(
+      store &&
+        ((typeof store.isConfigured === "function" && store.isConfigured()) ||
+          (!store.isConfigured && typeof store.listClans === "function"))
+    );
+
+    let listedClans = [];
+    if (hasConfiguredStore) {
+      try {
+        listedClans = await store.listClans();
+      } catch (err) {
+        if (err instanceof StoreUnavailableError) {
+          return "The clan list is not available right now.";
+        }
+        throw err;
+      }
+      if (listedClans.length === 0) {
+        return "No CWL clans are listed yet.";
+      }
+    }
+
     let sheetTags;
     try {
       sheetTags = await downloadSheetTags();
@@ -256,21 +332,7 @@ function createWeightChecker(deps = {}) {
       return "The war weight list has no player tags yet.";
     }
 
-    let listedClans = [];
-    if (store && typeof store.isConfigured === "function" && store.isConfigured()) {
-      try {
-        listedClans = await store.listClans();
-      } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return "The clan list is not available right now.";
-        }
-        throw err;
-      }
-    } else if (store && typeof store.listClans === "function" && !store.isConfigured) {
-      listedClans = await store.listClans();
-    }
-
-    if (listedClans.length === 0) {
+    if (!hasConfiguredStore) {
       return "No CWL clans are listed yet.";
     }
 

@@ -406,3 +406,87 @@ test("createApp wires !checkweight end-to-end and refuses non-admins without fet
 
   await app.stop();
 });
+
+test("!checkweight blocks unsafe manual redirects before fetching target and allows public HTTPS redirects", async () => {
+  const unsafeTargets = [
+    "http://evil.example/sheet.csv",
+    "https://127.0.0.1/sheet.csv",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://localhost/sheet.csv",
+    "",
+  ];
+
+  for (const location of unsafeTargets) {
+    let fetchCount = 0;
+    const checker = createWeightChecker({
+      weightListUrl: "https://docs.google.com/spreadsheets/d/SECRET-ID/export?format=csv",
+      logger: createFakeLogger(),
+      fetch: async (_url, opts) => {
+        fetchCount += 1;
+        assert.equal(opts.redirect, "manual");
+        return {
+          ok: false,
+          status: 302,
+          headers: { get: (h) => (h.toLowerCase() === "location" ? location : "") },
+          body: { cancel: async () => {} },
+        };
+      },
+    });
+
+    const reply = await checker.handleCheckWeight({ userNo: 1001 });
+    assert.equal(reply, "The war weight list cannot be read right now.");
+    assert.equal(fetchCount, 1);
+  }
+
+  // Safe public HTTPS redirect completes cleanly without needing store.
+  let redirectCalls = 0;
+  const safeRedirectChecker = createWeightChecker({
+    weightListUrl: "https://docs.google.com/spreadsheets/d/SECRET-ID/export?format=csv",
+    logger: createFakeLogger(),
+    fetch: async (url) => {
+      redirectCalls += 1;
+      if (redirectCalls === 1) {
+        return {
+          ok: false,
+          status: 302,
+          headers: {
+            get: (h) =>
+              h.toLowerCase() === "location" ? "https://docs.googleusercontent.com/uc?id=123" : "",
+          },
+          body: { cancel: async () => {} },
+        };
+      }
+      assert.equal(url, "https://docs.googleusercontent.com/uc?id=123");
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: { get: () => "text/csv" },
+        text: async () => "Tag\n#2PYLQGR0\n",
+      };
+    },
+  });
+  const okReply = await safeRedirectChecker.handleCheckWeight({ userNo: 1001 });
+  assert.equal(okReply, "No CWL clans are listed yet.");
+  assert.equal(redirectCalls, 2);
+});
+
+test("!checkweight skips Google Sheet download when configured store has no CWL clans", async () => {
+  let fetchCalls = 0;
+  const checker = createWeightChecker({
+    weightListUrl: "https://docs.google.com/spreadsheets/d/SECRET-ID/export?format=csv",
+    logger: createFakeLogger(),
+    store: {
+      isConfigured: () => true,
+      listClans: async () => [],
+    },
+    fetch: async () => {
+      fetchCalls += 1;
+      throw new Error("should not fetch");
+    },
+  });
+
+  const reply = await checker.handleCheckWeight({ userNo: 1001 });
+  assert.equal(reply, "No CWL clans are listed yet.");
+  assert.equal(fetchCalls, 0);
+});
