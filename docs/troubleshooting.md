@@ -17,7 +17,7 @@ When any of these appear, the process exits with code `1`.
 | `Startup failed: Invalid ADMIN_USER_NOS: must be a positive whole number.` | An entry in `ADMIN_USER_NOS` is not a positive integer | Use comma-separated numeric BAND user IDs, or leave `ADMIN_USER_NOS` empty |
 | `Startup failed: Invalid ALERT_CHANNEL_ID: must match C-<alphanumeric>.` | `ALERT_CHANNEL_ID` is malformed | Use a valid `C-...` channel ID or leave empty |
 | `Startup failed: Invalid ALERT_CHANNEL_ID: must also be listed in CHANNEL_IDS.` | `ALERT_CHANNEL_ID` is not in `CHANNEL_IDS` | Add that channel ID to `CHANNEL_IDS` or clear `ALERT_CHANNEL_ID` |
-| `Startup failed: Invalid WEIGHT_LIST_URL: must use https://.` (or `WS_URL: must use wss://.`) | Wrong URL scheme, spaces, or malformed URL | Use a valid `https://...` URL for `WEIGHT_LIST_URL` and `wss://...` for `WS_URL` |
+| `Startup failed: Invalid WEIGHT_LIST_URL: ...` (or `WS_URL: ...`) | Wrong URL scheme, embedded credentials, loopback/private/local address, spaces, or malformed URL | Use a public `https://...` URL for `WEIGHT_LIST_URL` and `wss://...` for `WS_URL` |
 | `Startup failed: Invalid PORT: must be between 1 and 65535.` | `PORT` is out of range or non-numeric | Set a valid port (`1–65535`) or omit `PORT` |
 | `Startup failed: Invalid LOG_LEVEL: must be DEBUG, INFO, WARN, or ERROR.` | Unknown `LOG_LEVEL` value | Set `LOG_LEVEL` to `DEBUG`, `INFO`, `WARN`, or `ERROR` |
 | `Startup failed: Cannot read commands.json: ...` or `Invalid commands.json: ...` | `bot/content/commands.json` is missing, invalid JSON, missing required keys, has a non-Clash `baseLinks` URL, or has `leagueSpots` outside `1–50` | Fix `bot/content/commands.json` and run `npm test` to validate |
@@ -34,6 +34,7 @@ When any of these appear, the process exits with code `1`.
 | `Channel <id> handshake keeps failing — capture a fresh AUTH_TOKEN and check BOT_USER_NO` | 3 consecutive connections closed within 15 seconds; channel enters `re-auth-needed` and `/health` returns `503` | Capture a fresh `AUTH_TOKEN`, verify `BOT_USER_NO` and `WS_URL`, update env, and restart the bot |
 | `Channel <id> failed to connect, retrying...` / `Channel <id> disconnected, retrying...` | Transient network drop or BAND closed a socket | Normal if followed by `Channel <id> connected`; if it persists > 10m, `/health` triggers `503` |
 | `WebSocket error for channel <id>: ...` | Network/TLS/socket error on that channel | Check `WS_URL`, internet connectivity, and whether BAND is reachable |
+| `Failed to send <auth\|subscribe\|heartbeat\|chat> frame for channel <id>: ...` | Synchronous socket write failure while sending a WebSocket frame | Transient socket teardown before `close` event; bot logs and waits for reconnect |
 | `Cannot send to <id> — channel WebSocket not connected` | Reply attempted while socket was closed | Wait for reconnect; check `!status` |
 | `Cannot send to <id> — handshake has not returned a session yet` | Reply attempted before `cmd 10100` `sid` arrived | Wait for `Channel <id> connected` |
 | `[CHAT] ignored channel mismatch on <id>` | Frame arrived claiming a different `channelId` than the socket's channel | Safe guard; no action needed unless persistent |
@@ -60,6 +61,8 @@ Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
 | Log message | Cause | Fix |
 |---|---|---|
 | `Database unavailable at startup; continuing with commands.json defaults.` | D1 was unreachable or rejected credentials during boot; bot stays online with default texts | Check `D1_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_API_TOKEN`, and Cloudflare status |
+| `Ignored invalid stored override '<name>'.` | A stored `texts` row failed URL, key, control-character, or length validation on startup | Inspect the `texts` table in D1 and reset or overwrite the affected entry with `!settext` / `!setlink` |
+| `Failed to read master1_th setting; using fallback: ...` | Transient D1 error reading `master1_th`; watcher keeps the previous value and chat handlers default to `18` | Check D1 health and `/health` |
 | `Database request timed out.` | Cloudflare D1 REST call exceeded the `10s` timeout | Transient network latency; if persistent > 10m, `/health` reports `503` |
 | `Database request failed due to a network error.` | DNS/TLS/connectivity failure reaching `api.cloudflare.com` | Check Render outbound network or Cloudflare status |
 | `Database request failed with HTTP <status>.` | Cloudflare returned non-2xx (`401`/`403` bad token, `404` wrong account/DB ID, `5xx` outage) | Verify `D1_ACCOUNT_ID`, `D1_DATABASE_ID`, and `D1_API_TOKEN` (`D1:Edit` scope) |
@@ -101,4 +104,4 @@ Set `LOG_LEVEL=DEBUG` temporarily if replies are unexpectedly quiet:
 | `War weight list download failed (HTTP <status>).` | Export link returned non-2xx (`401`/`403` private sheet, `404` bad URL) | Share/publish the Google Sheet as CSV/TSV export link and update `WEIGHT_LIST_URL` |
 | `War weight list download failed (exceeds 2 MB limit).` | Downloaded response exceeded the `2 MB` cap | Export only the active tab/range (`gid=...`) instead of an oversized workbook |
 | `War weight list download failed (received HTML instead of CSV/TSV).` | Link points to a Google login or HTML view page instead of raw CSV/TSV | Change `/edit` URL to `/export?format=csv` (or published `output=csv`) |
-| `War weight list download failed (network error).` / `(non-HTTPS redirect).` | DNS/TLS failure or insecure redirect target | Verify the HTTPS export URL and network connectivity |
+| `War weight list download failed (network error).` / `(non-HTTPS or unsafe redirect).` / `(too many redirects).` | DNS/TLS failure, blocked loopback/private/HTTP redirect target, missing `Location`, or >5 redirect hops | Verify the public HTTPS Google Sheets export URL and network connectivity |

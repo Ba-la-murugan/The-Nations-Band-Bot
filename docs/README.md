@@ -54,3 +54,4 @@ flowchart LR
 | [Setup & deployment](setup-and-deployment.md) | Clean PC setup, capturing `AUTH_TOKEN` safely, Cloudflare D1 account prep, Render hosting, and cron alerts |
 | [Testing & CI](testing.md) | Automated `node --test` suite, mocked boundaries, GitHub Actions CI, and live chat verification |
 | [Troubleshooting](troubleshooting.md) | Every startup error, WebSocket/login error, rate-limit log, and token-script error with causes and fixes |
+| [Security policy](../SECURITY.md) | Threat model, trust boundaries, security invariants, and key rotation steps |

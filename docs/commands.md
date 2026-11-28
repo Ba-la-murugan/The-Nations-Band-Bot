@@ -42,12 +42,12 @@ Rules:
 
 ## Rate limits and cooldowns
 
-To protect the bot account from BAND spam blocks and keep chats readable, `bot/src/ws/connection.js` enforces three limits:
+To protect the bot account from BAND spam blocks and keep chats readable, `bot/src/router.js` and `bot/src/ws/connection.js` enforce three limits:
 
 | Limit | Value | Scope |
 |---|---|---|
-| Per-user per-command cooldown | `5,000 ms` (5 seconds) | Same `userNo` + same command drops repeats silently (logged at `DEBUG`) |
-| Per-channel send cap | `10` replies per rolling `60` seconds | Excess replies in that channel are dropped (logged at `DEBUG`) |
+| Per-user per-command cooldown | `5,000 ms` (5 seconds) | Enforced before running command handlers so repeat requests within `5s` do not trigger game/database work (dropped silently, logged at `DEBUG`) |
+| Per-channel send cap | `10` replies per rolling `60` seconds | Excess regular chat replies in that channel are dropped (logged at `DEBUG`); automated CWL full-clan alerts are exempt so flood traffic cannot drop an alert |
 | Minimum spacing between sends | `1,500 ms` (1.5 seconds) | Outgoing replies are queued and drained at least 1.5s apart |
 
 ---

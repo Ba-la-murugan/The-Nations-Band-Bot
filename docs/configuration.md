@@ -24,7 +24,7 @@ See `bot/.env.example` for a safe placeholder template.
 | `D1_ACCOUNT_ID` | From Phase 2 | `8–128` characters matching `[A-Za-z0-9_-]` when Phase 2 is enabled | `""` | Private |
 | `D1_DATABASE_ID` | From Phase 2 | `8–128` characters matching `[A-Za-z0-9_-]` when Phase 2 is enabled | `""` | Private |
 | `D1_API_TOKEN` | From Phase 2 | Non-empty string with no control characters when Phase 2 is enabled | `""` | Yes |
-| `WEIGHT_LIST_URL` | No | Empty, or a valid `https://` URL with no spaces or control characters | `""` | Yes |
+| `WEIGHT_LIST_URL` | No | Empty, or a public `https://` URL (no embedded credentials, localhost/local hostnames, or loopback/private/link-local/metadata IP addresses) with no spaces or control characters | `""` | Yes |
 
 ### Fixed constants in code (`FIXED`)
 
@@ -50,7 +50,7 @@ These values are intentionally not configurable via environment variables:
 1. Root must be a JSON object containing `responses`, `baseLinks`, and `leagueSpots`.
 2. **`responses`** must include non-empty strings or non-empty string arrays for all 6 text commands (`help`, `cwl`, `clans`, `guide`, `bonus`, `fwa`) and non-empty strings for all 5 templates (`linksHeader`, `thSingleFormat`, `thListFormat`, `invalidTh`, `unknownCommand`). An optional `unavailableCommand` string is also supported (falling back to `"Unavailable command. Use !help for list of commands."`).
 3. **`baseLinks`** keys must be whole-number Town Hall levels from `8` to `30`, and every URL must:
-   - start with `https://link.clashofclans.com/`
+   - start with `https://link.clashofclans.com/` and include a non-empty path or query
    - contain no whitespace or control characters
    - be at most `300` characters long
 4. **`leagueSpots`** must include `"default"` and every value must be an integer from `1` to `50`.
@@ -65,6 +65,9 @@ These values are intentionally not configurable via environment variables:
 Content-Type: text/plain; charset=utf-8
 X-Content-Type-Options: nosniff
 Cache-Control: no-store
+X-Frame-Options: DENY
+Content-Security-Policy: default-src 'none'
+Referrer-Policy: no-referrer
 ```
 
 | Method & Path | Status | Body | Notes |
