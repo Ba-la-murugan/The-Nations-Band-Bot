@@ -6,7 +6,8 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "lint:security": "node scripts/check-security-invariants.js"
   },
   "engines": {
     "node": "24.22.1"
