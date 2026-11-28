@@ -10,10 +10,11 @@ const {
   calculateSpots,
   evaluateClanState,
 } = require("./rules");
-const { readMaster1ThSetting } = require("./watcher");
+const { readMaster1ThSetting, mapWithConcurrency } = require("./watcher");
 
 const MAX_CLANS = 20;
 const MAX_TOKENS_PER_CMD = 20;
+const ADD_CLAN_CONCURRENCY = 4;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const DIGITS_RE = /^\d+$/;
 
@@ -86,7 +87,14 @@ function createClansHandler(deps = {}) {
   const getLeagueForTag =
     deps.getLeagueForTag || ((tag) => getCachedClan(tag)?.clan?.warLeague || "");
   const getMaster1Th =
-    deps.getMaster1Th || (() => readMaster1ThSetting(store));
+    deps.getMaster1Th || (() => readMaster1ThSetting(store, logger));
+
+  let clanListQueue = Promise.resolve();
+  function withClanListLock(fn) {
+    const run = clanListQueue.then(fn, fn);
+    clanListQueue = run.catch(() => {});
+    return run;
+  }
 
   const ADD_USAGE = [
     "Usage: !addclan <tag or link> [<tag or link> ...]",
@@ -115,81 +123,97 @@ function createClansHandler(deps = {}) {
       parsedTags.push(tag);
     }
 
-    let existingClans;
-    try {
-      existingClans = await store.listClans();
-    } catch (err) {
-      if (err instanceof StoreUnavailableError) {
-        return "Nothing was saved: database is not available right now.";
-      }
-      throw err;
-    }
-
-    if (existingClans.length >= MAX_CLANS) {
-      return `Cannot add clans: the list already holds the maximum of ${MAX_CLANS} clans.`;
-    }
-
-    const existingTags = new Set(existingClans.map((c) => c.tag));
-    const seenInCommand = new Set();
-    const results = [];
-    const clansToSave = [];
-
-    for (const tag of parsedTags) {
-      if (existingTags.has(tag) || seenInCommand.has(tag)) {
-        results.push({ type: "skip", tag, reason: "already listed" });
-        continue;
-      }
-      seenInCommand.add(tag);
-
-      let clanData;
+    return withClanListLock(async () => {
+      let existingClans;
       try {
-        clanData = await clash.getClan(tag);
-      } catch (err) {
-        if (err instanceof ClashApiError) {
-          results.push({ type: "skip", tag, reason: "could not check right now" });
-          continue;
-        }
-        throw err;
-      }
-
-      if (!clanData) {
-        results.push({ type: "skip", tag, reason: "not found" });
-        continue;
-      }
-
-      const displayName = sanitizeDisplayName(clanData.name) || clanData.tag;
-      clansToSave.push({ tag: clanData.tag, name: displayName });
-      results.push({
-        type: "add",
-        tag: clanData.tag,
-        name: displayName,
-        league: clanData.warLeague,
-      });
-    }
-
-    if (existingClans.length + clansToSave.length > MAX_CLANS) {
-      return `Cannot add ${clansToSave.length} clan(s): the list holds at most ${MAX_CLANS} clans (${existingClans.length}/${MAX_CLANS} used). Nothing was saved.`;
-    }
-
-    if (clansToSave.length > 0) {
-      try {
-        await store.addClans(clansToSave, userNo);
-        logger.info(`Admin ${userNo} added ${clansToSave.length} CWL clan(s).`);
+        existingClans = await store.listClans();
       } catch (err) {
         if (err instanceof StoreUnavailableError) {
           return "Nothing was saved: database is not available right now.";
         }
         throw err;
       }
-    }
 
-    return results
-      .map((item) =>
-        item.type === "add"
-          ? `Added: ${item.name} (${item.league})`
-          : `Skipped: ${item.tag} (${item.reason})`
-      )
-      .join("\n");
+      if (existingClans.length >= MAX_CLANS) {
+        return `Cannot add clans: the list already holds the maximum of ${MAX_CLANS} clans.`;
+      }
+
+      const existingTags = new Set(existingClans.map((c) => c.tag));
+      const seenInCommand = new Set();
+      const results = new Array(parsedTags.length);
+      const lookupTargets = [];
+
+      for (let i = 0; i < parsedTags.length; i++) {
+        const tag = parsedTags[i];
+        if (existingTags.has(tag) || seenInCommand.has(tag)) {
+          results[i] = { type: "skip", tag, reason: "already listed" };
+          continue;
+        }
+        seenInCommand.add(tag);
+        lookupTargets.push({ index: i, tag });
+      }
+
+      const lookups = await mapWithConcurrency(
+        lookupTargets,
+        ADD_CLAN_CONCURRENCY,
+        async ({ index, tag }) => {
+          let clanData;
+          try {
+            clanData = await clash.getClan(tag);
+          } catch (err) {
+            if (err instanceof ClashApiError) {
+              return { index, type: "skip", tag, reason: "could not check right now" };
+            }
+            throw err;
+          }
+
+          if (!clanData) {
+            return { index, type: "skip", tag, reason: "not found" };
+          }
+
+          const displayName = sanitizeDisplayName(clanData.name) || clanData.tag;
+          return {
+            index,
+            type: "add",
+            tag: clanData.tag,
+            name: displayName,
+            league: clanData.warLeague,
+          };
+        }
+      );
+
+      const clansToSave = [];
+      for (const item of lookups) {
+        results[item.index] = item;
+        if (item.type === "add") {
+          clansToSave.push({ tag: item.tag, name: item.name });
+        }
+      }
+
+      if (existingClans.length + clansToSave.length > MAX_CLANS) {
+        return `Cannot add ${clansToSave.length} clan(s): the list holds at most ${MAX_CLANS} clans (${existingClans.length}/${MAX_CLANS} used). Nothing was saved.`;
+      }
+
+      if (clansToSave.length > 0) {
+        try {
+          await store.addClans(clansToSave, userNo);
+          logger.info(`Admin ${userNo} added ${clansToSave.length} CWL clan(s).`);
+        } catch (err) {
+          if (err instanceof StoreUnavailableError) {
+            return "Nothing was saved: database is not available right now.";
+          }
+          throw err;
+        }
+      }
+
+      return results
+        .map((item) =>
+          item.type === "add"
+            ? `Added: ${item.name} (${item.league})`
+            : `Skipped: ${item.tag} (${item.reason})`
+        )
+        .join("\n");
+    });
   }
 
   const STARTED_USAGE = [
@@ -261,30 +285,32 @@ function createClansHandler(deps = {}) {
   }
 
   async function handleRemoveClan({ argsText, userNo }) {
-    const resolved = await resolveListedTargets(argsText, {
-      usageText: REMOVE_USAGE,
-      limitVerb: "remove",
-      failurePrefix: "Nothing was removed.",
-    });
-    if (resolved.error) return resolved.error;
-    const { targets } = resolved;
+    return withClanListLock(async () => {
+      const resolved = await resolveListedTargets(argsText, {
+        usageText: REMOVE_USAGE,
+        limitVerb: "remove",
+        failurePrefix: "Nothing was removed.",
+      });
+      if (resolved.error) return resolved.error;
+      const { targets } = resolved;
 
-    try {
-      await store.removeClans(
-        targets.map((c) => c.tag),
-        userNo
-      );
-      logger.info(`Admin ${userNo} removed ${targets.length} CWL clan(s).`);
-    } catch (err) {
-      if (err instanceof StoreUnavailableError) {
-        return "Nothing was removed: database is not available right now.";
+      try {
+        await store.removeClans(
+          targets.map((c) => c.tag),
+          userNo
+        );
+        logger.info(`Admin ${userNo} removed ${targets.length} CWL clan(s).`);
+      } catch (err) {
+        if (err instanceof StoreUnavailableError) {
+          return "Nothing was removed: database is not available right now.";
+        }
+        throw err;
       }
-      throw err;
-    }
 
-    return targets
-      .map((clan) => `Removed: ${sanitizeDisplayName(clan.name) || clan.tag}`)
-      .join("\n");
+      return targets
+        .map((clan) => `Removed: ${sanitizeDisplayName(clan.name) || clan.tag}`)
+        .join("\n");
+    });
   }
 
   async function markClans(mark, { argsText, userNo }) {
@@ -369,22 +395,29 @@ function createClansHandler(deps = {}) {
     }
 
     const ordered = sortClansForDisplay(listedClans, getLeagueForTag);
-    const master1Th = await getMaster1Th();
     const cwlMonth = getCwlMonth(nowFn());
+    const hasGetStates = typeof store.getClanStatesForMonth === "function";
+
+    const [master1Th, statesResult] = await Promise.all([
+      getMaster1Th(),
+      hasGetStates
+        ? store.getClanStatesForMonth(cwlMonth).then(
+            (states) => ({ ok: true, states }),
+            (err) => ({ ok: false, err })
+          )
+        : Promise.resolve({ ok: true, states: [] }),
+    ]);
+
+    if (!statesResult.ok) {
+      if (statesResult.err instanceof StoreUnavailableError) {
+        return "The clan list is not available right now.";
+      }
+      throw statesResult.err;
+    }
 
     const stateByTag = new Map();
-    if (typeof store.getClanStatesForMonth === "function") {
-      try {
-        const states = await store.getClanStatesForMonth(cwlMonth);
-        for (const stateRow of states) {
-          stateByTag.set(stateRow.tag, stateRow);
-        }
-      } catch (err) {
-        if (err instanceof StoreUnavailableError) {
-          return "The clan list is not available right now.";
-        }
-        throw err;
-      }
+    for (const stateRow of statesResult.states) {
+      stateByTag.set(stateRow.tag, stateRow);
     }
 
     const lines = ["Nations CWL clans:"];

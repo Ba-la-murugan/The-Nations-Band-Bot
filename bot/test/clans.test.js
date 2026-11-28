@@ -410,7 +410,7 @@ test("!cwlstarted and !cwlnotstarted validate targets, update state immediately,
 });
 
 test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting immediately, and refuse non-admins", async () => {
-  const clock = Date.UTC(2026, 10, 5, 10, 0, 0);
+  let clock = Date.UTC(2026, 10, 5, 10, 0, 0);
   const store = makeFakeStore([
     { tag: "#2PYLQGRJ", name: "Master One", addedBy: 1001, addedAt: 100 },
   ]);
@@ -467,6 +467,7 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting i
   await app.watcher.refreshOnce();
 
   const sendCmd = async (userNo, text, msgTid) => {
+    clock += 6000;
     const replies = [];
     await app.router.handleMessage(
       { type: "chat", channelId: "C-test1", userNo, text, msgTid },
@@ -515,4 +516,36 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting i
     await sendCmd(1001, "!cwlth19", "err1"),
     "Nothing was saved: database is not available right now."
   );
+});
+
+test("concurrent !addclan calls serialize through clan list lock and cannot exceed 20 clans", async () => {
+  const initialClans = Array.from({ length: 19 }, (_, idx) => ({
+    tag: `#2AAA00${String(idx).padStart(2, "0")}`,
+    name: `Clan ${idx}`,
+    addedBy: 1001,
+    addedAt: idx + 1,
+  }));
+  const store = makeFakeStore(initialClans);
+  store.setConfigured(true);
+
+  const handler = createClansHandler({
+    store,
+    logger: silentLogger(),
+    clash: {
+      isConfigured: () => true,
+      async getClan(tag) {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return { tag, name: `New ${tag}`, warLeague: "Master League I" };
+      },
+    },
+  });
+
+  const [firstReply, secondReply] = await Promise.all([
+    handler.handleAddClan({ argsText: "#2PYLQGRJ", userNo: 1001 }),
+    handler.handleAddClan({ argsText: "#2UVCJ890", userNo: 1001 }),
+  ]);
+
+  assert.equal(store.clans.length, 20);
+  assert.ok(firstReply.includes("Added:"));
+  assert.equal(secondReply, "Cannot add clans: the list already holds the maximum of 20 clans.");
 });
