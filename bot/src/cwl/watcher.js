@@ -13,8 +13,29 @@ const {
 
 const DEFAULT_POLL_INTERVAL_MS = 2 * 60 * 1000;
 const DEFAULT_ALERT_RETRY_WINDOW_MS = 10 * 60 * 1000;
+const WATCHER_CLAN_CONCURRENCY = 3;
 
-async function readMaster1ThSetting(store) {
+// Runs async work across items with a fixed worker cap while preserving input order.
+async function mapWithConcurrency(items, concurrency, worker) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const workerCount = Math.min(Math.max(1, Math.trunc(concurrency) || 1), items.length);
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function runWorker() {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}
+
+async function readMaster1ThSetting(store, logger = null, fallback = DEFAULT_MASTER1_TH) {
   if (!store || typeof store.getSetting !== "function" || !store.isConfigured()) {
     return DEFAULT_MASTER1_TH;
   }
@@ -24,8 +45,14 @@ async function readMaster1ThSetting(store) {
     return Number.isInteger(parsed) && parsed >= 8 && parsed <= 30
       ? parsed
       : DEFAULT_MASTER1_TH;
-  } catch {
-    return DEFAULT_MASTER1_TH;
+  } catch (err) {
+    if (logger && typeof logger.warn === "function") {
+      logger.warn(
+        "Failed to read master1_th setting; using fallback:",
+        err && err.message ? err.message : String(err)
+      );
+    }
+    return fallback;
   }
 }
 
@@ -35,7 +62,14 @@ function createWatcher(deps = {}) {
   const logger = deps.logger || require("../logger");
   const nowFn = deps.now || Date.now;
   const leagueSpots = deps.leagueSpots || {};
-  const getMaster1Th = deps.getMaster1Th || (() => readMaster1ThSetting(store));
+  let lastKnownMaster1Th = DEFAULT_MASTER1_TH;
+  const getMaster1Th =
+    deps.getMaster1Th ||
+    (async () => {
+      const nextValue = await readMaster1ThSetting(store, logger, lastKnownMaster1Th);
+      lastKnownMaster1Th = nextValue;
+      return nextValue;
+    });
   const alertChannelId = typeof deps.alertChannelId === "string" ? deps.alertChannelId.trim() : "";
   const sendAlert = typeof deps.sendAlert === "function" ? deps.sendAlert : null;
   const isAlertChannelConnected =
@@ -94,7 +128,10 @@ function createWatcher(deps = {}) {
     }
 
     const alertText = `${displayName} (${spotsInfo.leagueLabel}) is full: ${spotsInfo.filled}/${spotsInfo.spots}. Time to close it and start CWL.`;
-    sendAlert(alertChannelId, alertText);
+    const accepted = sendAlert(alertChannelId, alertText);
+    if (accepted === false) {
+      return;
+    }
     sentAlertKeys.add(alertKey);
 
     const sentTs = nowFn();
@@ -156,47 +193,63 @@ function createWatcher(deps = {}) {
         }
       }
 
-      const stateByTag = new Map();
-      if (typeof store.getClanStatesForMonth === "function") {
-        try {
-          const states = await store.getClanStatesForMonth(cwlMonth);
-          for (const stateRow of states) {
-            stateByTag.set(stateRow.tag, stateRow);
-          }
-        } catch {
-          // Skip refresh silently when DB is unreachable (SPECS S8).
-          return;
-        }
+      const hasGetStates = typeof store.getClanStatesForMonth === "function";
+      const [master1Th, statesResult] = await Promise.all([
+        getMaster1Th(),
+        hasGetStates
+          ? store.getClanStatesForMonth(cwlMonth).then(
+              (states) => ({ ok: true, states }),
+              () => ({ ok: false, states: [] })
+            )
+          : Promise.resolve({ ok: true, states: [] }),
+      ]);
+      if (!statesResult.ok) {
+        // Skip refresh silently when DB is unreachable (SPECS S8).
+        return;
       }
 
-      const master1Th = await getMaster1Th();
+      const stateByTag = new Map();
+      for (const stateRow of statesResult.states) {
+        stateByTag.set(stateRow.tag, stateRow);
+      }
 
-      for (const listed of listedClans) {
-        const prev = cache.get(listed.tag) || null;
-        let clanData = prev ? prev.clan : null;
-        let clanOk = false;
-        let fetchedAt = prev ? prev.fetchedAt : 0;
+      const fetchedEntries = await mapWithConcurrency(
+        listedClans,
+        WATCHER_CLAN_CONCURRENCY,
+        async (listed) => {
+          const prev = cache.get(listed.tag) || null;
+          let clanData = prev ? prev.clan : null;
+          let clanOk = false;
+          const prevFetchedAt = prev ? prev.fetchedAt : 0;
 
-        try {
-          const nextClan = await clash.getClan(listed.tag);
-          if (nextClan) {
-            clanData = nextClan;
-            clanOk = true;
-          }
-        } catch {
-          // Failed read keeps the older cached clan answer (SPECS S8).
-        }
-
-        let cwlGroup = prev ? prev.cwlGroup || null : null;
-        let cwlOk = typeof clash.getCwlGroup !== "function";
-        if (!cwlOk) {
           try {
-            cwlGroup = await clash.getCwlGroup(listed.tag);
-            cwlOk = true;
+            const nextClan = await clash.getClan(listed.tag);
+            if (nextClan) {
+              clanData = nextClan;
+              clanOk = true;
+            }
           } catch {
-            // Failed read keeps the older cached CWL group answer (SPECS S8).
+            // Failed read keeps the older cached clan answer (SPECS S8).
           }
+
+          let cwlGroup = prev ? prev.cwlGroup || null : null;
+          let cwlOk = typeof clash.getCwlGroup !== "function";
+          if (!cwlOk) {
+            try {
+              cwlGroup = await clash.getCwlGroup(listed.tag);
+              cwlOk = true;
+            } catch {
+              // Failed read keeps the older cached CWL group answer (SPECS S8).
+            }
+          }
+
+          return { listed, clanData, clanOk, cwlGroup, cwlOk, fetchedAt: prevFetchedAt };
         }
+      );
+
+      for (const entry of fetchedEntries) {
+        const { listed, clanData, clanOk, cwlGroup, cwlOk } = entry;
+        let { fetchedAt } = entry;
 
         if (clanData) {
           if (clanOk && cwlOk) {
@@ -308,6 +361,7 @@ function createWatcher(deps = {}) {
 module.exports = {
   DEFAULT_POLL_INTERVAL_MS,
   DEFAULT_ALERT_RETRY_WINDOW_MS,
+  mapWithConcurrency,
   readMaster1ThSetting,
   createWatcher,
 };

@@ -663,3 +663,146 @@ test("watcher retries disconnected alert chat up to 10 minutes and logs missed a
   const missedLogs = warnings.filter((w) => w.toLowerCase().includes("missed"));
   assert.equal(missedLogs.length, 1);
 });
+
+test("watcher retries alert when sendAlert returns false and marks sent once accepted", async () => {
+  let clock = Date.UTC(2026, 10, 5, 12, 0, 0);
+  let acceptAlert = false;
+  const sentAlerts = [];
+  const stateRows = new Map();
+
+  const watcher = createWatcher({
+    store: {
+      isConfigured: () => true,
+      async listClans() {
+        return [{ tag: "#2PYLQGRJ", name: "Retry Clan", addedBy: 1001, addedAt: 100 }];
+      },
+      async getSetting() {
+        return null;
+      },
+      async getClanStatesForMonth(cwlMonth) {
+        return Array.from(stateRows.values()).filter((r) => r.cwlMonth === cwlMonth);
+      },
+      async lockClan(tag, cwlMonth, nowMs) {
+        stateRows.set(`${tag}:${cwlMonth}`, {
+          tag,
+          cwlMonth,
+          lockedAt: nowMs,
+          fullAlertSentAt: null,
+          adminMark: null,
+        });
+      },
+      async markFullAlertSent(tag, cwlMonth, nowMs) {
+        const row = stateRows.get(`${tag}:${cwlMonth}`);
+        if (row) row.fullAlertSentAt = nowMs;
+      },
+    },
+    clash: {
+      isConfigured: () => true,
+      async getClan(tag) {
+        return {
+          tag,
+          name: "Retry Clan",
+          type: "open",
+          description: "",
+          warLeague: "Master League I",
+          members: makeMembers(15, 18),
+        };
+      },
+      async getCwlGroup() {
+        return null;
+      },
+    },
+    logger: silentLogger(),
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+    alertChannelId: "C-alerts",
+    sendAlert: (ch, msg) => {
+      if (!acceptAlert) return false;
+      sentAlerts.push({ ch, msg });
+      return true;
+    },
+  });
+
+  // Poll 1: sendAlert rejects frame (returns false) -> leaves alert unmarked for retry.
+  await watcher.refreshOnce();
+  assert.equal(sentAlerts.length, 0);
+  assert.equal(stateRows.get("#2PYLQGRJ:2026-11").fullAlertSentAt, null);
+
+  // Poll 2: sendAlert accepts -> alert sent and marked in DB cleanly.
+  clock += 2 * 60 * 1000;
+  acceptAlert = true;
+  await watcher.refreshOnce();
+  assert.equal(sentAlerts.length, 1);
+  assert.ok(stateRows.get("#2PYLQGRJ:2026-11").fullAlertSentAt > 0);
+});
+
+test("watcher preserves last known master1Th on transient DB getSetting failure", async () => {
+  let clock = Date.UTC(2026, 10, 5, 12, 0, 0);
+  let settingDown = false;
+  let memberCount = 14;
+  const warnings = [];
+  const stateRows = new Map();
+
+  const logger = {
+    ...silentLogger(),
+    warn(...args) {
+      warnings.push(args.join(" "));
+    },
+  };
+
+  const watcher = createWatcher({
+    store: {
+      isConfigured: () => true,
+      async listClans() {
+        return [{ tag: "#2PYLQGRJ", name: "Master One", addedBy: 1001, addedAt: 100 }];
+      },
+      async getSetting() {
+        if (settingDown) throw new Error("D1 read failed");
+        return "19";
+      },
+      async getClanStatesForMonth(cwlMonth) {
+        return Array.from(stateRows.values()).filter((r) => r.cwlMonth === cwlMonth);
+      },
+      async lockClan(tag, cwlMonth, nowMs) {
+        stateRows.set(`${tag}:${cwlMonth}`, {
+          tag,
+          cwlMonth,
+          lockedAt: nowMs,
+          fullAlertSentAt: null,
+          adminMark: null,
+        });
+      },
+    },
+    clash: {
+      isConfigured: () => true,
+      async getClan(tag) {
+        return {
+          tag,
+          name: "Master One",
+          type: "open",
+          description: "",
+          warLeague: "Master League I",
+          members: makeMembers(memberCount, 19),
+        };
+      },
+      async getCwlGroup() {
+        return null;
+      },
+    },
+    logger,
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+  });
+
+  // Poll 1: learns master1_th=19 with 14/15 TH19 members (not full yet).
+  await watcher.refreshOnce();
+  assert.equal(stateRows.has("#2PYLQGRJ:2026-11"), false);
+
+  // Poll 2: DB getSetting throws as 15th TH19 joins -> preserves 19 so 15/15 locks clan cleanly.
+  clock += 2 * 60 * 1000;
+  settingDown = true;
+  memberCount = 15;
+  await watcher.refreshOnce();
+  assert.equal(stateRows.has("#2PYLQGRJ:2026-11"), true);
+  assert.ok(warnings.some((w) => w.includes("master1_th")));
+});
