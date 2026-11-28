@@ -1,0 +1,27 @@
+# Local PC development stack (PLAN R23, NFR-08, NA-06).
+# Slice: database only for now; the bot and browser services are added with the transport work.
+# Start just the database with: docker compose up -d db
+
+name: nations-band-bot
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: nations
+      POSTGRES_USER: nations_bot
+      # Local-only password; override with a value in your shell if you prefer.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    ports:
+      # Bound to localhost only: never reachable from the network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nations_bot -d nations"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:
