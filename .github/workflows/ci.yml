@@ -35,5 +35,11 @@ jobs:
       - name: Install exact dependencies
         run: npm ci --ignore-scripts
 
+      - name: Check static security invariants
+        run: npm run lint:security
+
+      - name: Audit dependencies for high-severity advisories
+        run: npm audit --audit-level=high
+
       - name: Run bot test suite
         run: npm test
