@@ -7,7 +7,6 @@ const { validateClashLink } = require("./texts");
 
 const CHANNEL_ID_RE = /^C-[A-Za-z0-9]+$/;
 const DIGITS_RE = /^\d+$/;
-const D1_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const VALID_LOG_LEVELS = new Set(["DEBUG", "INFO", "WARN", "ERROR"]);
 const REQUIRED_TEXT_KEYS = ["help", "cwl", "clans", "guide", "bonus", "fwa"];
@@ -15,13 +14,14 @@ const REQUIRED_TEMPLATE_KEYS = ["linksHeader", "thSingleFormat", "thListFormat",
 
 const FIXED = Object.freeze({
   COC_API_BASE_URL: "https://cocproxy.royaleapi.dev/v1",
-  D1_API_BASE_URL: "https://api.cloudflare.com/client/v4",
   HEARTBEAT_INTERVAL: 30000,
   RECONNECT_BASE_DELAY: 2000,
   RECONNECT_MAX_DELAY: 60000,
   COOLDOWN_MS: 5000,
   MAX_SENDS_PER_MIN: 10,
   MIN_SEND_INTERVAL: 1500,
+  PG_POOL_MAX: 5,
+  PG_TIMEOUT_MS: 10000,
 });
 
 function isPlainObject(value) {
@@ -88,14 +88,26 @@ function validateSecretString(raw, fieldName, required) {
   return str;
 }
 
-function validateIdSetting(raw, fieldName, required) {
+function validatePostgresUrl(raw, fieldName) {
   const str = typeof raw === "string" ? raw.trim() : "";
-  if (!str) {
-    if (required) throw new Error(`Missing required setting: ${fieldName}.`);
-    return "";
+  if (!str) return "";
+  if (CONTROL_CHARS_RE.test(str) || /\s/.test(str)) {
+    throw new Error(`Invalid ${fieldName}: must be a single URL with no spaces or control characters.`);
   }
-  if (!D1_ID_RE.test(str)) {
-    throw new Error(`Invalid ${fieldName}: unexpected identifier format.`);
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch {
+    throw new Error(`Invalid ${fieldName}: malformed URL.`);
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new Error(`Invalid ${fieldName}: must use postgres:// or postgresql://.`);
+  }
+  if (!parsed.hostname) {
+    throw new Error(`Invalid ${fieldName}: must include a host.`);
+  }
+  if (!parsed.pathname.replace(/^\/+/, "")) {
+    throw new Error(`Invalid ${fieldName}: must include a database name.`);
   }
   return str;
 }
@@ -208,9 +220,12 @@ function validateEnv(env = process.env, options = {}) {
   }
 
   const COC_API_TOKEN = validateSecretString(env.COC_API_TOKEN, "COC_API_TOKEN", requirePhase2);
-  const D1_ACCOUNT_ID = validateIdSetting(env.D1_ACCOUNT_ID, "D1_ACCOUNT_ID", requirePhase2);
-  const D1_DATABASE_ID = validateIdSetting(env.D1_DATABASE_ID, "D1_DATABASE_ID", requirePhase2);
-  const D1_API_TOKEN = validateSecretString(env.D1_API_TOKEN, "D1_API_TOKEN", requirePhase2);
+
+  // Postgres (PLAN R23): the store's only database. Required from Phase 2 on.
+  const DATABASE_URL = validatePostgresUrl(env.DATABASE_URL, "DATABASE_URL");
+  if (!DATABASE_URL && requirePhase2) {
+    throw new Error("Missing required setting: DATABASE_URL.");
+  }
 
   const WEIGHT_LIST_URL = validatePublicHttpsUrl(env.WEIGHT_LIST_URL, "WEIGHT_LIST_URL");
   const WS_URL = validateHttpsUrl(env.WS_URL, "WS_URL", "wss:");
@@ -238,9 +253,7 @@ function validateEnv(env = process.env, options = {}) {
     ADMIN_USER_NOS: Object.freeze(ADMIN_USER_NOS),
     ALERT_CHANNEL_ID,
     COC_API_TOKEN,
-    D1_ACCOUNT_ID,
-    D1_DATABASE_ID,
-    D1_API_TOKEN,
+    DATABASE_URL,
     WEIGHT_LIST_URL,
     WS_URL,
     PORT,
@@ -342,9 +355,7 @@ function getSecretValues(config) {
   return [
     config.AUTH_TOKEN,
     config.COC_API_TOKEN,
-    config.D1_ACCOUNT_ID,
-    config.D1_DATABASE_ID,
-    config.D1_API_TOKEN,
+    config.DATABASE_URL,
     config.WEIGHT_LIST_URL,
   ].filter(Boolean);
 }

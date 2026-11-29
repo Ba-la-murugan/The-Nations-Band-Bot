@@ -117,8 +117,10 @@ function createApp(deps = {}) {
       const savedTexts = await store.listTexts();
       const loadedCount = texts.loadSavedOverrides(savedTexts);
       logger.info(`Database ready (${loadedCount} saved text/link override(s) loaded).`);
-    } catch {
-      // Unreachable database must not stop the bot; commands fall back to commands.json (FR-23).
+    } catch (err) {
+      // A rejected migration must stop the bot and name the file (SPECS S13).
+      if (err && err.name === "MigrationError") throw err;
+      // An unreachable database must not stop the bot; commands fall back to commands.json (FR-23).
       logger.warn("Database unavailable at startup; continuing with commands.json defaults.");
     }
   }
@@ -142,12 +144,14 @@ function createApp(deps = {}) {
         } else {
           logger.warn("WS_URL is not configured; skipping BAND WebSocket connection.");
         }
-        syncStoreFromStartup().finally(() => {
-          if (!stopped) {
-            watcher.start();
-          }
-          resolve({ port: boundPort });
-        });
+        syncStoreFromStartup()
+          .then(() => {
+            if (!stopped) {
+              watcher.start();
+            }
+            resolve({ port: boundPort });
+          })
+          .catch(reject);
       });
     });
   }
@@ -157,11 +161,18 @@ function createApp(deps = {}) {
     watcher.stop();
     connection.close();
     return new Promise((resolve) => {
+      const finish = () => {
+        if (typeof store.close === "function") {
+          store.close().finally(() => resolve());
+        } else {
+          resolve();
+        }
+      };
       if (!server.listening) {
-        resolve();
+        finish();
         return;
       }
-      server.close(() => resolve());
+      server.close(() => finish());
     });
   }
 
