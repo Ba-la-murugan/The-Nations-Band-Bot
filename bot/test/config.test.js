@@ -57,7 +57,6 @@ test("validateEnv parses valid Phase 1 settings and defaults", () => {
   assert.equal(cfg.LOG_LEVEL, "DEBUG");
   assert.equal(cfg.PORT, 8080);
   assert.equal(cfg.COC_API_BASE_URL, "https://cocproxy.royaleapi.dev/v1");
-  assert.equal(cfg.D1_API_BASE_URL, "https://api.cloudflare.com/client/v4");
   assert.ok(getSecretValues(cfg).includes("band-auth-token"));
 });
 
@@ -85,17 +84,57 @@ test("validateEnv rejects missing required settings, malformed admins, and bad A
 test("validateEnv enforces Phase 2 settings only when requirePhase2 is true", () => {
   assert.doesNotThrow(() => validateEnv(validPhase1Env()));
   assert.throws(() => validateEnv(validPhase1Env(), { requirePhase2: true }), /COC_API_TOKEN/);
+  assert.throws(
+    () => validateEnv(validPhase1Env({ COC_API_TOKEN: "coc-tok" }), { requirePhase2: true }),
+    /DATABASE_URL/
+  );
 
   const phase2 = validateEnv(
     validPhase1Env({
       COC_API_TOKEN: "coc-tok",
-      D1_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-      D1_DATABASE_ID: "11111111-2222-3333-4444-555555555555",
-      D1_API_TOKEN: "cf-d1-token",
+      DATABASE_URL: "postgres://nations_bot:pw@nations-db:5432/nations",
     }),
     { requirePhase2: true }
   );
-  assert.equal(phase2.D1_ACCOUNT_ID, "0123456789abcdef0123456789abcdef");
+  assert.equal(phase2.DATABASE_URL, "postgres://nations_bot:pw@nations-db:5432/nations");
+});
+
+test("validateEnv accepts a Postgres DATABASE_URL and keeps it out of plain text", () => {
+  const cfg = validateEnv(
+    validPhase1Env({ DATABASE_URL: "postgres://bot_user:s3cret@nations-db:5432/nations" })
+  );
+  assert.equal(cfg.DATABASE_URL, "postgres://bot_user:s3cret@nations-db:5432/nations");
+  assert.ok(getSecretValues(cfg).includes(cfg.DATABASE_URL));
+  assert.equal(cfg.PG_POOL_MAX, 5);
+  assert.equal(cfg.PG_TIMEOUT_MS, 10000);
+
+  assert.equal(validateEnv(validPhase1Env()).DATABASE_URL, "");
+  assert.equal(validateEnv(validPhase1Env({ DATABASE_URL: "  " })).DATABASE_URL, "");
+  assert.equal(
+    validateEnv(validPhase1Env({ DATABASE_URL: "postgresql://bot@localhost/nations" })).DATABASE_URL,
+    "postgresql://bot@localhost/nations"
+  );
+});
+
+test("validateEnv rejects malformed or non-Postgres DATABASE_URL values", () => {
+  const badUrls = [
+    "mysql://bot:pw@localhost:3306/nations",
+    "https://bot:pw@localhost/nations",
+    "postgres://",
+    "postgres://localhost",
+    "postgres://localhost/",
+    "postgres://bot:pw@localhost:5432/nations?sslmode=require extra",
+    "not a url",
+    `postgres://bot:pw@localhost/nations${"\u0000"}`,
+  ];
+
+  for (const url of badUrls) {
+    assert.throws(
+      () => validateEnv(validPhase1Env({ DATABASE_URL: url })),
+      /DATABASE_URL/,
+      `Expected rejection for ${JSON.stringify(url)}`
+    );
+  }
 });
 
 test("validateCommandsConfig accepts valid content and catches missing text, bad links, and bad spots", () => {

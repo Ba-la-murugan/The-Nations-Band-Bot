@@ -1,9 +1,35 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { EventEmitter } = require("node:events");
-const { createStore, StoreUnavailableError, SCHEMA_STATEMENTS } = require("../src/store");
+const { Pool } = require("pg");
+const {
+  createStore,
+  StoreUnavailableError,
+  MigrationError,
+  listMigrationFiles,
+} = require("../src/store");
 const { createApp } = require("../src/index");
 const { loadCommandsFile, validateEnv } = require("../src/config");
+
+// These tests need a real Postgres (SPECS S12, TESTING.md). Locally: docker compose up -d db
+// and set TEST_DATABASE_URL. On CI the postgres:17 service container provides it.
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL || "";
+const hasDb = TEST_DATABASE_URL.length > 0;
+
+if (process.env.CI && !hasDb) {
+  throw new Error("TEST_DATABASE_URL must be set in CI (postgres:17 service container).");
+}
+
+function dbTest(name, fn) {
+  if (hasDb) {
+    test(name, fn);
+  } else {
+    test.skip(`${name} [needs TEST_DATABASE_URL]`, () => {});
+  }
+}
 
 function createSilentLogger(captured = []) {
   return {
@@ -16,234 +42,51 @@ function createSilentLogger(captured = []) {
   };
 }
 
-// Minimal in-memory fake D1 HTTP server implementing the Cloudflare /query REST contract
-// for the exact parameterized statements issued by store.js.
-function createFakeD1Fetch() {
-  const db = {
-    schemaInitialized: false,
-    clans: new Map(),
-    clanState: new Map(),
-    texts: new Map(),
-    settings: new Map(),
-    changes: [],
-    nextChangeId: 1,
-  };
-  const requests = [];
-
-  function runStatement(sql, params = []) {
-    const normalized = sql.replace(/\s+/g, " ").trim();
-
-    if (normalized.startsWith("CREATE TABLE") || normalized.startsWith("CREATE INDEX")) {
-      db.schemaInitialized = true;
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("INSERT INTO clans")) {
-      const [tag, name, addedBy, addedAt] = params;
-      if (db.clans.has(tag)) throw new Error("UNIQUE constraint failed: clans.tag");
-      db.clans.set(tag, { tag, name, added_by: addedBy, added_at: addedAt });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("SELECT tag, name, added_by, added_at FROM clans")) {
-      const rows = Array.from(db.clans.values()).sort(
-        (a, b) => a.added_at - b.added_at || a.tag.localeCompare(b.tag)
-      );
-      return { success: true, results: rows };
-    }
-    if (normalized.startsWith("DELETE FROM clan_state WHERE tag = ?")) {
-      const [tag] = params;
-      for (const [key, row] of db.clanState.entries()) {
-        if (row.tag === tag) db.clanState.delete(key);
-      }
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("DELETE FROM clans WHERE tag = ?")) {
-      db.clans.delete(params[0]);
-      return { success: true, results: [] };
-    }
-    if (normalized.includes("FROM clan_state WHERE cwl_month = ?")) {
-      const [month] = params;
-      const rows = Array.from(db.clanState.values()).filter((r) => r.cwl_month === month);
-      return { success: true, results: rows };
-    }
-    if (normalized.startsWith("INSERT INTO clan_state (tag, cwl_month, admin_mark")) {
-      const [tag, cwlMonth, mark, markedBy, markedAt] = params;
-      const key = `${tag}:${cwlMonth}`;
-      const prev = db.clanState.get(key) || {
-        tag,
-        cwl_month: cwlMonth,
-        locked_at: null,
-        full_alert_sent_at: null,
-        admin_mark: null,
-        marked_by: null,
-        marked_at: null,
-      };
-      db.clanState.set(key, {
-        ...prev,
-        admin_mark: mark,
-        marked_by: markedBy,
-        marked_at: markedAt,
-      });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("INSERT INTO clan_state (tag, cwl_month, locked_at)")) {
-      const [tag, cwlMonth, lockedAt] = params;
-      const key = `${tag}:${cwlMonth}`;
-      const prev = db.clanState.get(key) || {
-        tag,
-        cwl_month: cwlMonth,
-        locked_at: null,
-        full_alert_sent_at: null,
-        admin_mark: null,
-        marked_by: null,
-        marked_at: null,
-      };
-      db.clanState.set(key, {
-        ...prev,
-        locked_at: prev.locked_at ?? lockedAt,
-      });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("INSERT INTO clan_state (tag, cwl_month, full_alert_sent_at)")) {
-      const [tag, cwlMonth, sentAt] = params;
-      const key = `${tag}:${cwlMonth}`;
-      const prev = db.clanState.get(key) || {
-        tag,
-        cwl_month: cwlMonth,
-        locked_at: null,
-        full_alert_sent_at: null,
-        admin_mark: null,
-        marked_by: null,
-        marked_at: null,
-      };
-      db.clanState.set(key, {
-        ...prev,
-        full_alert_sent_at: prev.full_alert_sent_at ?? sentAt,
-      });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("DELETE FROM clan_state WHERE cwl_month < ?")) {
-      const [minMonth] = params;
-      for (const [key, row] of db.clanState.entries()) {
-        if (row.cwl_month < minMonth) db.clanState.delete(key);
-      }
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("INSERT INTO texts")) {
-      const [name, value, updatedBy, updatedAt] = params;
-      db.texts.set(name, { name, value, updated_by: updatedBy, updated_at: updatedAt });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("SELECT name, value, updated_by, updated_at FROM texts")) {
-      return { success: true, results: Array.from(db.texts.values()) };
-    }
-    if (normalized.startsWith("DELETE FROM texts WHERE name = ?")) {
-      db.texts.delete(params[0]);
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("INSERT INTO settings")) {
-      const [name, value, updatedBy, updatedAt] = params;
-      db.settings.set(name, { name, value, updated_by: updatedBy, updated_at: updatedAt });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("SELECT value FROM settings WHERE name = ?")) {
-      const row = db.settings.get(params[0]);
-      return { success: true, results: row ? [{ value: row.value }] : [] };
-    }
-    if (normalized.startsWith("SELECT name, value FROM settings")) {
-      return {
-        success: true,
-        results: Array.from(db.settings.values()).map((r) => ({ name: r.name, value: r.value })),
-      };
-    }
-    if (normalized.startsWith("INSERT INTO changes")) {
-      const [changedAt, adminUserNo, kind, target] = params;
-      db.changes.push({
-        id: db.nextChangeId++,
-        changed_at: changedAt,
-        admin_user_no: adminUserNo,
-        kind,
-        target,
-      });
-      return { success: true, results: [] };
-    }
-    if (normalized.startsWith("SELECT id, changed_at, admin_user_no, kind, target FROM changes")) {
-      const [limit] = params;
-      const rows = db.changes.slice().sort((a, b) => b.id - a.id).slice(0, limit);
-      return { success: true, results: rows };
-    }
-    throw new Error(`Unhandled SQL in fake D1: ${normalized}`);
-  }
-
-  async function fakeFetch(url, options) {
-    const parsedBody = JSON.parse(options.body);
-    requests.push({ url, method: options.method, headers: options.headers, body: parsedBody });
-
-    const statements = Array.isArray(parsedBody.batch)
-      ? parsedBody.batch
-      : [{ sql: parsedBody.sql, params: parsedBody.params || [] }];
-
-    const snapshot = {
-      clans: new Map(db.clans),
-      clanState: new Map(db.clanState),
-      texts: new Map(db.texts),
-      settings: new Map(db.settings),
-      changes: db.changes.slice(),
-      nextChangeId: db.nextChangeId,
-    };
-
-    try {
-      const result = statements.map((stmt) => runStatement(stmt.sql, stmt.params));
-      return {
-        ok: true,
-        status: 200,
-        async json() {
-          return { success: true, errors: [], messages: [], result };
-        },
-      };
-    } catch (err) {
-      db.clans = snapshot.clans;
-      db.clanState = snapshot.clanState;
-      db.texts = snapshot.texts;
-      db.settings = snapshot.settings;
-      db.changes = snapshot.changes;
-      db.nextChangeId = snapshot.nextChangeId;
-      return {
-        ok: false,
-        status: 400,
-        async json() {
-          return { success: false, errors: [{ code: 7500, message: err.message }], result: [] };
-        },
-      };
-    }
-  }
-
-  return { db, requests, fetch: fakeFetch };
+function makeStore(overrides = {}) {
+  return createStore({
+    config: { DATABASE_URL: TEST_DATABASE_URL },
+    logger: createSilentLogger(),
+    ...overrides,
+  });
 }
 
-const SAMPLE_CONFIG = {
-  D1_API_BASE_URL: "https://api.cloudflare.com/client/v4",
-  D1_ACCOUNT_ID: "acc_1234567890abcdef",
-  D1_DATABASE_ID: "db_12345678-1234-1234-1234-1234567890ab",
-  D1_API_TOKEN: "secret-d1-token-value",
-};
+let store = null;
 
-test("store initializes schema, tracks clans, cascades clan_state on removal, and logs audit changes", async () => {
-  const fake = createFakeD1Fetch();
-  let clock = 10000;
-  const store = createStore({
-    config: SAMPLE_CONFIG,
-    logger: createSilentLogger(),
-    fetch: fake.fetch,
-    now: () => clock,
-  });
-
-  assert.equal(store.isConfigured(), true);
-  assert.deepEqual(store.getDatabaseState(), { configured: true, ok: true, problemSince: 0 });
-
+test.before(async () => {
+  if (!hasDb) return;
+  store = makeStore();
   await store.initSchema();
-  assert.equal(fake.db.schemaInitialized, true);
-  assert.equal(SCHEMA_STATEMENTS.length, 6);
+});
 
+test.after(async () => {
+  if (store) await store.close();
+});
+
+test.beforeEach(async () => {
+  if (!store) return;
+  await store.query("TRUNCATE bot.clans, bot.texts, bot.settings, bot.changes RESTART IDENTITY CASCADE");
+});
+
+dbTest("migrations create every bot table and a second start applies nothing twice", async () => {
+  const rows = await store.query(
+    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'bot' ORDER BY table_name"
+  );
+  const names = rows.map((row) => row.table_name);
+  for (const expected of ["changes", "clan_state", "clans", "schema_migrations", "settings", "texts"]) {
+    assert.ok(names.includes(expected), `missing table bot.${expected}`);
+  }
+
+  const files = listMigrationFiles();
+  assert.ok(files.length >= 1);
+  assert.equal(files[0], "001_init.sql");
+
+  const appliedBefore = await store.query("SELECT filename FROM bot.schema_migrations");
+  await store.initSchema();
+  const appliedAfter = await store.query("SELECT filename FROM bot.schema_migrations");
+  assert.deepEqual(appliedAfter.rows, appliedBefore.rows);
+});
+
+dbTest("clans are tracked, state cascades on removal, and every change is recorded", async () => {
   await store.addClans(
     [
       { tag: "#2PYLQGRJ", name: "Clan\nOne" },
@@ -252,8 +95,8 @@ test("store initializes schema, tracks clans, cascades clan_state on removal, an
     1001,
     1000
   );
-  const clans = await store.listClans();
-  assert.deepEqual(clans, [
+
+  assert.deepEqual(await store.listClans(), [
     { tag: "#2PYLQGRJ", name: "Clan One", addedBy: 1001, addedAt: 1000 },
     { tag: "#2UVCJ890", name: "Clan Two", addedBy: 1001, addedAt: 1000 },
   ]);
@@ -267,8 +110,8 @@ test("store initializes schema, tracks clans, cascades clan_state on removal, an
   const states = await store.getClanStatesForMonth("2026-12");
   assert.equal(states.length, 1);
   assert.equal(states[0].adminMark, "started");
-  assert.equal(states[0].lockedAt, 2500);
-  assert.equal(states[0].fullAlertSentAt, 2600);
+  assert.equal(states[0].lockedAt, 2500, "the first lock time wins");
+  assert.equal(states[0].fullAlertSentAt, 2600, "the first message time wins");
 
   await store.lockClan("#2UVCJ890", "2026-10", 1500);
   await store.pruneClanStatesBefore("2026-11");
@@ -276,7 +119,7 @@ test("store initializes schema, tracks clans, cascades clan_state on removal, an
 
   await store.removeClans(["#2PYLQGRJ"], 1002, 3000);
   assert.deepEqual(
-    (await store.listClans()).map((c) => c.tag),
+    (await store.listClans()).map((clan) => clan.tag),
     ["#2UVCJ890"]
   );
   assert.equal((await store.getClanStatesForMonth("2026-12")).length, 0);
@@ -292,138 +135,192 @@ test("store initializes schema, tracks clans, cascades clan_state on removal, an
   });
 });
 
-test("store persists texts/links and settings while keeping text content out of changes", async () => {
-  const fake = createFakeD1Fetch();
-  const store = createStore({
-    config: SAMPLE_CONFIG,
-    logger: createSilentLogger(),
-    fetch: fake.fetch,
-  });
-
+dbTest("texts and settings persist while text content stays out of the change log", async () => {
   await store.setText("guide", "Line 1\nLine 2", 1001, 5000, "set_text");
-  await store.setText("th19", "https://link.clashofclans.com/en?action=OpenLayout&id=TH19", 1001, 5100, "set_link");
+  await store.setText(
+    "th19",
+    "https://link.clashofclans.com/en?action=OpenLayout&id=TH19",
+    1001,
+    5100,
+    "set_link"
+  );
   await store.setSetting("master1_th", "19", 1001, 5200, "set_master1_th");
+
+  // Saving the same name twice leaves one row with the newer value.
+  await store.setText("guide", "Line 1\nLine 2 changed", 1001, 5300, "set_text");
 
   const texts = await store.listTexts();
   assert.equal(texts.length, 2);
-  assert.equal(texts.find((t) => t.name === "guide").value, "Line 1\nLine 2");
+  assert.equal(texts.find((entry) => entry.name === "guide").value, "Line 1\nLine 2 changed");
   assert.equal(await store.getSetting("master1_th"), "19");
   assert.deepEqual(await store.getAllSettings(), { master1_th: "19" });
 
-  await store.deleteText("guide", 1002, 5300, "reset_text");
+  await store.deleteText("guide", 1002, 5400, "reset_text");
   assert.equal((await store.listTexts()).length, 1);
 
-  const changes = await store.listRecentChanges(10);
-  assert.equal(changes.some((c) => JSON.stringify(c).includes("Line 1")), false);
+  const changes = await store.listRecentChanges(20);
+  assert.equal(changes.some((entry) => JSON.stringify(entry).includes("Line 1")), false);
   assert.equal(changes[0].kind, "reset_text");
   assert.equal(changes[0].target, "guide");
 });
 
-test("store sends parameterized requests to fixed D1 endpoint and rejects SQL/input misuse", async () => {
-  const fake = createFakeD1Fetch();
-  const store = createStore({
-    config: SAMPLE_CONFIG,
-    logger: createSilentLogger(),
-    fetch: fake.fetch,
-  });
+dbTest("quoted SQL text is stored as plain data and no table changes", async () => {
+  const hostile = "'); DROP TABLE bot.clans; --";
+  await store.setText("guide", hostile, 1001, 6000, "set_text");
+  const texts = await store.listTexts();
+  assert.equal(texts[0].value, hostile);
 
-  await store.getSetting("master1_th");
-  assert.equal(fake.requests.length, 1);
-  assert.equal(
-    fake.requests[0].url,
-    "https://api.cloudflare.com/client/v4/accounts/acc_1234567890abcdef/d1/database/db_12345678-1234-1234-1234-1234567890ab/query"
-  );
-  assert.equal(fake.requests[0].headers.Authorization, "Bearer secret-d1-token-value");
-  assert.deepEqual(fake.requests[0].body, {
-    sql: "SELECT value FROM settings WHERE name = ?",
-    params: ["master1_th"],
-  });
-
-  await assert.rejects(() => store.addClans([{ tag: "BADTAG", name: "X" }], 1001, 100), TypeError);
-  await assert.rejects(() => store.setClanMarks(["#2PYLQGRJ"], "2026-13", "started", 1001), TypeError);
-  await assert.rejects(() => store.setText("guide", "bad\u0007text", 1001), TypeError);
-  await assert.rejects(() => store.addClans([{ tag: "#2ABCDEFG", name: "X" }], 0, 100), TypeError);
+  const rows = await store.query("SELECT to_regclass('bot.clans') AS name");
+  assert.equal(rows[0].name, "bot.clans");
 });
 
-test("store handles unconfigured mode, HTTP/network/JSON failures, timeouts, recovery, and leaks no secrets", async () => {
+dbTest("a batch that fails rolls back completely", async () => {
+  await assert.rejects(
+    () =>
+      store.batch([
+        {
+          sql: "INSERT INTO bot.clans (tag, name, added_by, added_at) VALUES ($1, $2, $3, $4)",
+          params: ["#2PYLQGRJ", "Half Added", 1001, new Date(1000)],
+        },
+        { sql: "INSERT INTO bot.clans (tag, name) VALUES ($1, $2)", params: ["#2UVCJ890"] },
+      ]),
+    StoreUnavailableError
+  );
+  assert.deepEqual(await store.listClans(), []);
+});
+
+dbTest("a slow statement is stopped by the timeout instead of hanging", async () => {
+  const slowStore = makeStore({ timeoutMs: 100 });
+  try {
+    await assert.rejects(() => slowStore.query("SELECT pg_sleep(2)"), StoreUnavailableError);
+  } finally {
+    await slowStore.close();
+  }
+});
+
+dbTest("an unreachable database reports an outage and pins problemSince", async () => {
+  let clock = 50000;
+  const logs = [];
+  const downStore = createStore({
+    config: { DATABASE_URL: "postgres://nations_bot:pw@127.0.0.1:1/nations" },
+    logger: createSilentLogger(logs),
+    now: () => clock,
+    timeoutMs: 400,
+  });
+  try {
+    assert.equal(downStore.isConfigured(), true);
+    assert.deepEqual(downStore.getDatabaseState(), { configured: true, ok: true, problemSince: 0 });
+
+    await assert.rejects(() => downStore.listClans(), StoreUnavailableError);
+    assert.deepEqual(downStore.getDatabaseState(), { configured: true, ok: false, problemSince: 50000 });
+
+    clock = 60000;
+    await assert.rejects(() => downStore.listClans(), StoreUnavailableError);
+    assert.deepEqual(downStore.getDatabaseState(), { configured: true, ok: false, problemSince: 50000 });
+
+    for (const entry of logs) {
+      assert.equal(entry.text.includes("pw@"), false);
+      assert.equal(entry.text.includes("postgres://"), false);
+    }
+  } finally {
+    await downStore.close();
+  }
+});
+
+dbTest("a rejected migration stops the bot and names the file", async () => {
+  // A throwaway directory in the OS temp folder; it is intentionally left behind.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nations-migrations-"));
+  const file = path.join(dir, "999_broken.sql");
+  fs.writeFileSync(file, "CREATE TABLE bot.this_is_not_valid_sql (", "utf8");
+
+  const brokenStore = makeStore({ migrationsDir: dir });
+  try {
+    await assert.rejects(
+      () => brokenStore.initSchema(),
+      (err) => {
+        assert.ok(err instanceof MigrationError);
+        assert.equal(err.filename, "999_broken.sql");
+        assert.ok(err.message.includes("999_broken.sql"));
+        return true;
+      }
+    );
+  } finally {
+    await brokenStore.close();
+  }
+});
+
+test("store rejects input misuse before it reaches the database", async () => {
+  const offline = createStore({
+    config: { DATABASE_URL: "postgres://nations_bot:pw@127.0.0.1:1/nations" },
+    logger: createSilentLogger(),
+  });
+
+  await assert.rejects(() => offline.addClans([{ tag: "BADTAG", name: "X" }], 1001, 100), TypeError);
+  await assert.rejects(() => offline.setClanMarks(["#2PYLQGRJ"], "2026-13", "started", 1001), TypeError);
+  await assert.rejects(() => offline.setText("guide", "bad\u0007text", 1001), TypeError);
+  await assert.rejects(() => offline.addClans([{ tag: "#2ABCDEFG", name: "X" }], 0, 100), TypeError);
+
+  const batch21 = Array.from({ length: 21 }, (_, idx) => ({
+    tag: `#2PYL0${String(idx).padStart(2, "0")}`,
+    name: `Clan ${idx}`,
+  }));
+  await assert.rejects(() => offline.addClans(batch21, 1001, 100), RangeError);
+
   const unconfigured = createStore({ config: {}, logger: createSilentLogger() });
   assert.equal(unconfigured.isConfigured(), false);
   assert.deepEqual(unconfigured.getDatabaseState(), { configured: false, ok: true, problemSince: 0 });
   await assert.rejects(() => unconfigured.listClans(), StoreUnavailableError);
-
-  let clock = 50000;
-  let mode = "http500";
-  const logs = [];
-  const store = createStore({
-    config: SAMPLE_CONFIG,
-    logger: createSilentLogger(logs),
-    now: () => clock,
-    timeoutMs: 25,
-    fetch: async (_url, opts) => {
-      if (mode === "http500") {
-        return { ok: false, status: 500, async json() { return {}; } };
-      }
-      if (mode === "badJson") {
-        return { ok: true, status: 200, async json() { throw new SyntaxError("bad"); } };
-      }
-      if (mode === "cfFail") {
-        return {
-          ok: true,
-          status: 200,
-          async json() {
-            return { success: false, errors: [{ code: 9001, message: "token secret-d1-token-value invalid" }] };
-          },
-        };
-      }
-      if (mode === "timeout") {
-        return new Promise((_resolve, reject) => {
-          opts.signal.addEventListener("abort", () => {
-            const err = new Error("Aborted");
-            err.name = "AbortError";
-            reject(err);
-          });
-        });
-      }
-      return {
-        ok: true,
-        status: 200,
-        async json() {
-          return { success: true, errors: [], result: [{ success: true, results: [] }] };
-        },
-      };
-    },
-  });
-
-  await assert.rejects(() => store.listClans(), (err) => {
-    assert.ok(err instanceof StoreUnavailableError);
-    assert.equal(err.message.includes(SAMPLE_CONFIG.D1_API_TOKEN), false);
-    assert.equal(err.message.includes(SAMPLE_CONFIG.D1_ACCOUNT_ID), false);
-    assert.equal(err.message.includes(SAMPLE_CONFIG.D1_DATABASE_ID), false);
-    return true;
-  });
-  assert.deepEqual(store.getDatabaseState(), { configured: true, ok: false, problemSince: 50000 });
-
-  clock = 60000;
-  for (const nextMode of ["badJson", "cfFail", "timeout"]) {
-    mode = nextMode;
-    await assert.rejects(() => store.listClans(), StoreUnavailableError);
-    // problemSince stays pinned to the first failure until recovery.
-    assert.deepEqual(store.getDatabaseState(), { configured: true, ok: false, problemSince: 50000 });
-  }
-
-  for (const entry of logs) {
-    assert.equal(entry.text.includes(SAMPLE_CONFIG.D1_API_TOKEN), false);
-    assert.equal(entry.text.includes(SAMPLE_CONFIG.D1_ACCOUNT_ID), false);
-    assert.equal(entry.text.includes(SAMPLE_CONFIG.D1_DATABASE_ID), false);
-  }
-
-  // Recovery resets ok and problemSince.
-  mode = "ok";
-  assert.deepEqual(await store.listClans(), []);
-  assert.deepEqual(store.getDatabaseState(), { configured: true, ok: true, problemSince: 0 });
 });
 
-test("createApp boots and loads saved texts from store, and stays online with defaults when D1 is down", async () => {
+dbTest("the website role gets exactly the grants in site-user.sql (negative authz, T19)", async (t) => {
+  const siteUserSql = fs.readFileSync(path.resolve(__dirname, "../db/site-user.sql"), "utf8");
+  const roleName = "nations_site_authz_test";
+  const password = "authz-test-password";
+  const admin = await store.query("SELECT current_user AS name");
+
+  try {
+    await store.query(
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${roleName}') THEN CREATE ROLE ${roleName} LOGIN PASSWORD '${password}'; END IF; END $$;`
+    );
+  } catch {
+    t.skip(`cannot create a test role as ${admin[0].name}`);
+    return;
+  }
+
+  try {
+    await store.query(siteUserSql.replaceAll("nations_site", roleName));
+
+    const sitePool = new Pool({
+      connectionString: TEST_DATABASE_URL.replace(/\/\/[^@]+@/, `//${roleName}:${password}@`),
+      max: 1,
+      connectionTimeoutMillis: 2000,
+    });
+    try {
+      // Allowed: read settings and texts, write texts.
+      await sitePool.query("SELECT name, value FROM bot.settings");
+      await sitePool.query("SELECT name, value FROM bot.texts");
+      await sitePool.query("INSERT INTO bot.texts (name, value, updated_by, updated_at) VALUES ('x', 'y', 1, now())");
+      await sitePool.query("DELETE FROM bot.texts WHERE name = 'x'");
+
+      // Refused: everything else.
+      await assert.rejects(() => sitePool.query("SELECT * FROM bot.clans"));
+      await assert.rejects(() => sitePool.query("SELECT * FROM bot.clan_state"));
+      await assert.rejects(() => sitePool.query("SELECT * FROM bot.changes"));
+      await assert.rejects(() => sitePool.query("SELECT * FROM bot.schema_migrations"));
+      await assert.rejects(() =>
+        sitePool.query("INSERT INTO bot.settings (name, value, updated_by, updated_at) VALUES ('a', 'b', 1, now())")
+      );
+      await assert.rejects(() => sitePool.query("CREATE TABLE bot.not_allowed (id INT)"));
+    } finally {
+      await sitePool.end();
+    }
+  } finally {
+    await store.query(`DROP OWNED BY ${roleName}`);
+    await store.query(`DROP ROLE IF EXISTS ${roleName}`);
+  }
+});
+
+dbTest("createApp loads saved texts from Postgres and stays online when the database is down", async () => {
   class FakeSocket extends EventEmitter {
     static OPEN = 1;
     constructor() {
@@ -436,32 +333,25 @@ test("createApp boots and loads saved texts from store, and stays online with de
     }
   }
 
-  const fake = createFakeD1Fetch();
-  fake.db.texts.set("guide", {
-    name: "guide",
-    value: "Saved DB Guide",
-    updated_by: 1001,
-    updated_at: 1000,
-  });
+  await store.setText("guide", "Saved DB Guide", 1001, 7000, "set_text");
+
+  const baseEnv = {
+    AUTH_TOKEN: "secret-tok",
+    BOT_USER_NO: "9999",
+    CHANNEL_IDS: "C-test1",
+    ADMIN_USER_NOS: "1001",
+  };
 
   const configOk = Object.freeze({
-    ...validateEnv({
-      AUTH_TOKEN: "secret-tok",
-      BOT_USER_NO: "9999",
-      CHANNEL_IDS: "C-test1",
-      ADMIN_USER_NOS: "1001",
-      D1_ACCOUNT_ID: SAMPLE_CONFIG.D1_ACCOUNT_ID,
-      D1_DATABASE_ID: SAMPLE_CONFIG.D1_DATABASE_ID,
-      D1_API_TOKEN: SAMPLE_CONFIG.D1_API_TOKEN,
-    }),
+    ...validateEnv({ ...baseEnv, DATABASE_URL: TEST_DATABASE_URL }),
     PORT: 0,
   });
-
+  const okStore = makeStore();
   const appOk = createApp({
     loadedConfig: { config: configOk, commands: loadCommandsFile() },
     logger: createSilentLogger(),
     WebSocket: FakeSocket,
-    fetch: fake.fetch,
+    store: okStore,
   });
   await appOk.start();
   try {
@@ -476,14 +366,20 @@ test("createApp boots and loads saved texts from store, and stays online with de
     await appOk.stop();
   }
 
-  // Outage scenario: D1 is unreachable at startup -> bot still boots with commands.json defaults and !status reports problem.
+  const downStore = createStore({
+    config: { DATABASE_URL: "postgres://nations_bot:pw@127.0.0.1:1/nations" },
+    logger: createSilentLogger(),
+    timeoutMs: 400,
+  });
+  const configDown = Object.freeze({
+    ...validateEnv({ ...baseEnv, DATABASE_URL: "postgres://nations_bot:pw@127.0.0.1:1/nations" }),
+    PORT: 0,
+  });
   const appDown = createApp({
-    loadedConfig: { config: configOk, commands: loadCommandsFile() },
+    loadedConfig: { config: configDown, commands: loadCommandsFile() },
     logger: createSilentLogger(),
     WebSocket: FakeSocket,
-    fetch: async () => {
-      throw new Error("network down");
-    },
+    store: downStore,
   });
   await appDown.start();
   try {
@@ -497,22 +393,4 @@ test("createApp boots and loads saved texts from store, and stays online with de
   } finally {
     await appDown.stop();
   }
-});
-
-test("store rejects addClans batches exceeding MAX_CLANS=20 before sending any query", async () => {
-  const fake = createFakeD1Fetch();
-  const store = createStore({
-    config: SAMPLE_CONFIG,
-    logger: createSilentLogger(),
-    fetch: fake.fetch,
-    now: () => 10000,
-  });
-
-  const batch21 = Array.from({ length: 21 }, (_, idx) => ({
-    tag: `#2PYL0${String(idx).padStart(2, "0")}`,
-    name: `Clan ${idx}`,
-  }));
-
-  await assert.rejects(() => store.addClans(batch21, 1001), RangeError);
-  assert.equal(fake.requests.length, 0);
 });
