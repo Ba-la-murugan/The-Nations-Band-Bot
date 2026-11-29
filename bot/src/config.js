@@ -9,6 +9,8 @@ const CHANNEL_ID_RE = /^C-[A-Za-z0-9]+$/;
 const DIGITS_RE = /^\d+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const VALID_LOG_LEVELS = new Set(["DEBUG", "INFO", "WARN", "ERROR"]);
+const VALID_TRANSPORTS = new Set(["puppeteer", "ws"]);
+const MIN_SESSION_KEY_LENGTH = 16;
 const REQUIRED_TEXT_KEYS = ["help", "cwl", "clans", "guide", "bonus", "fwa"];
 const REQUIRED_TEMPLATE_KEYS = ["linksHeader", "thSingleFormat", "thListFormat", "invalidTh", "unknownCommand"];
 
@@ -22,6 +24,11 @@ const FIXED = Object.freeze({
   MIN_SEND_INTERVAL: 1500,
   PG_POOL_MAX: 5,
   PG_TIMEOUT_MS: 10000,
+  // Browser transport limits (SPECS S3, ROADMAP T-P1-02).
+  PAGE_LOAD_TIMEOUT_MS: 45000,
+  SEND_TIMEOUT_MS: 20000,
+  PAGE_RELOAD_INTERVAL: 6 * 60 * 60 * 1000,
+  SESSION_SAVE_INTERVAL: 15 * 60 * 1000,
 });
 
 function isPlainObject(value) {
@@ -199,10 +206,71 @@ function validatePublicHttpsUrl(raw, fieldName = "URL") {
   return validateHttpsUrl(raw, fieldName, "https:", { requirePublicHost: true });
 }
 
+// The browser transport talks to the shared Chromium container over the internal
+// Docker network, so a private host is expected here (SPECS S3).
+function validateInternalHttpUrl(raw, fieldName) {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) return "";
+  if (CONTROL_CHARS_RE.test(str) || /\s/.test(str)) {
+    throw new Error(`Invalid ${fieldName}: must be a single URL with no spaces or control characters.`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch {
+    throw new Error(`Invalid ${fieldName}: malformed URL.`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Invalid ${fieldName}: must use http:// or https://.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Invalid ${fieldName}: must not contain embedded credentials.`);
+  }
+  if (!parsed.hostname) {
+    throw new Error(`Invalid ${fieldName}: must include a host.`);
+  }
+  return str;
+}
+
+function parseTransportName(raw) {
+  const str = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!str) return "puppeteer";
+  if (!VALID_TRANSPORTS.has(str)) {
+    throw new Error("Invalid BAND_TRANSPORT: must be puppeteer or ws.");
+  }
+  return str;
+}
+
 function validateEnv(env = process.env, options = {}) {
   const requirePhase2 = Boolean(options.requirePhase2);
 
-  const AUTH_TOKEN = validateSecretString(env.AUTH_TOKEN, "AUTH_TOKEN", true);
+  // The active transport decides which BAND credentials are required (SPECS S3, S13).
+  const BAND_TRANSPORT = parseTransportName(env.BAND_TRANSPORT);
+  const BROWSER_URL = validateInternalHttpUrl(env.BROWSER_URL, "BROWSER_URL");
+  const SESSION_ENCRYPTION_KEY = validateSecretString(
+    env.SESSION_ENCRYPTION_KEY,
+    "SESSION_ENCRYPTION_KEY",
+    false
+  );
+  if (BAND_TRANSPORT === "puppeteer") {
+    if (!BROWSER_URL) {
+      throw new Error("Missing required setting: BROWSER_URL.");
+    }
+    if (!SESSION_ENCRYPTION_KEY) {
+      throw new Error("Missing required setting: SESSION_ENCRYPTION_KEY.");
+    }
+    if (SESSION_ENCRYPTION_KEY.length < MIN_SESSION_KEY_LENGTH) {
+      throw new Error(
+        `Invalid SESSION_ENCRYPTION_KEY: must be at least ${MIN_SESSION_KEY_LENGTH} characters.`
+      );
+    }
+  }
+
+  const AUTH_TOKEN = validateSecretString(
+    env.AUTH_TOKEN,
+    "AUTH_TOKEN",
+    BAND_TRANSPORT === "ws"
+  );
   const BOT_USER_NO = parsePositiveInt(env.BOT_USER_NO, "BOT_USER_NO");
   const CHANNEL_IDS = parseChannelIds(env.CHANNEL_IDS);
   const ADMIN_USER_NOS = parseAdminUserNos(env.ADMIN_USER_NOS);
@@ -247,6 +315,9 @@ function validateEnv(env = process.env, options = {}) {
 
   return Object.freeze({
     ...FIXED,
+    BAND_TRANSPORT,
+    BROWSER_URL,
+    SESSION_ENCRYPTION_KEY,
     AUTH_TOKEN,
     BOT_USER_NO,
     CHANNEL_IDS: Object.freeze(CHANNEL_IDS),
@@ -357,12 +428,15 @@ function getSecretValues(config) {
     config.COC_API_TOKEN,
     config.DATABASE_URL,
     config.WEIGHT_LIST_URL,
+    config.SESSION_ENCRYPTION_KEY,
   ].filter(Boolean);
 }
 
 module.exports = {
   FIXED,
   validatePublicHttpsUrl,
+  validateInternalHttpUrl,
+  parseTransportName,
   validateEnv,
   validateCommandsConfig,
   loadCommandsFile,

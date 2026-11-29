@@ -4,6 +4,7 @@ const { validateEnv, validateCommandsConfig, getSecretValues } = require("../src
 
 function validPhase1Env(overrides = {}) {
   return {
+    BAND_TRANSPORT: "ws",
     AUTH_TOKEN: "band-auth-token",
     BOT_USER_NO: "123456",
     CHANNEL_IDS: "C-abc123, C-def456",
@@ -61,7 +62,10 @@ test("validateEnv parses valid Phase 1 settings and defaults", () => {
 });
 
 test("validateEnv rejects missing required settings, malformed admins, and bad ALERT_CHANNEL_ID", () => {
-  assert.throws(() => validateEnv({ BOT_USER_NO: "1", CHANNEL_IDS: "C-1" }), /AUTH_TOKEN/);
+  assert.throws(
+    () => validateEnv({ BAND_TRANSPORT: "ws", BOT_USER_NO: "1", CHANNEL_IDS: "C-1" }),
+    /AUTH_TOKEN/
+  );
   assert.throws(() => validateEnv(validPhase1Env({ BOT_USER_NO: "abc" })), /BOT_USER_NO/);
   assert.throws(() => validateEnv(validPhase1Env({ BOT_USER_NO: "0" })), /BOT_USER_NO/);
   assert.throws(() => validateEnv(validPhase1Env({ CHANNEL_IDS: "" })), /CHANNEL_IDS/);
@@ -180,4 +184,58 @@ test("validateEnv rejects private, loopback, metadata, obfuscated IP, and creden
       `Expected rejection for ${url}`
     );
   }
+});
+
+function browserEnv(overrides = {}) {
+  return {
+    BOT_USER_NO: "123456",
+    CHANNEL_IDS: "C-abc123",
+    BROWSER_URL: "http://browser:9222",
+    SESSION_ENCRYPTION_KEY: "session-key-for-tests-123456",
+    ...overrides,
+  };
+}
+
+test("validateEnv defaults to the puppeteer transport and requires its settings", () => {
+  const cfg = validateEnv(browserEnv());
+  assert.equal(cfg.BAND_TRANSPORT, "puppeteer");
+  assert.equal(cfg.BROWSER_URL, "http://browser:9222");
+  assert.equal(cfg.AUTH_TOKEN, "");
+  assert.ok(getSecretValues(cfg).includes("session-key-for-tests-123456"));
+  assert.equal(cfg.PAGE_LOAD_TIMEOUT_MS, 45000);
+  assert.equal(cfg.SESSION_SAVE_INTERVAL, 15 * 60 * 1000);
+
+  assert.throws(() => validateEnv({ BOT_USER_NO: "1", CHANNEL_IDS: "C-1" }), /BROWSER_URL/);
+  assert.throws(
+    () => validateEnv({ BOT_USER_NO: "1", CHANNEL_IDS: "C-1", BROWSER_URL: "http://browser:9222" }),
+    /SESSION_ENCRYPTION_KEY/
+  );
+  assert.throws(
+    () => validateEnv(browserEnv({ SESSION_ENCRYPTION_KEY: "short" })),
+    /at least 16/
+  );
+  assert.throws(() => validateEnv(browserEnv({ BROWSER_URL: "ftp://browser" })), /BROWSER_URL/);
+  assert.throws(
+    () => validateEnv(browserEnv({ BROWSER_URL: "http://user:pass@browser:9222" })),
+    /BROWSER_URL/
+  );
+  assert.throws(() => validateEnv(browserEnv({ BAND_TRANSPORT: "smtp" })), /BAND_TRANSPORT/);
+});
+
+test("validateEnv requires AUTH_TOKEN only in ws fallback mode", () => {
+  const cfg = validateEnv({
+    BAND_TRANSPORT: "ws",
+    AUTH_TOKEN: "band-auth-token",
+    BOT_USER_NO: "123456",
+    CHANNEL_IDS: "C-abc123",
+  });
+  assert.equal(cfg.BAND_TRANSPORT, "ws");
+  assert.equal(cfg.AUTH_TOKEN, "band-auth-token");
+  assert.equal(cfg.BROWSER_URL, "");
+  assert.equal(cfg.SESSION_ENCRYPTION_KEY, "");
+
+  assert.throws(
+    () => validateEnv({ BAND_TRANSPORT: "ws", BOT_USER_NO: "123456", CHANNEL_IDS: "C-abc123" }),
+    /AUTH_TOKEN/
+  );
 });

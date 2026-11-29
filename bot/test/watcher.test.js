@@ -305,6 +305,7 @@ test("createApp wires !cwlclans and watcher timer lifecycle cleanly", async () =
 
   const config = Object.freeze({
     ...validateEnv({
+      BAND_TRANSPORT: "ws",
       AUTH_TOKEN: "secret-tok",
       BOT_USER_NO: "9999",
       CHANNEL_IDS: "C-test1",

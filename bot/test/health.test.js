@@ -152,6 +152,7 @@ test("createApp wires router, health server, and !status command end-to-end", as
   };
 
   const baseConfig = validateEnv({
+    BAND_TRANSPORT: "ws",
     AUTH_TOKEN: "secret-tok",
     BOT_USER_NO: "9999",
     CHANNEL_IDS: "C-test1",

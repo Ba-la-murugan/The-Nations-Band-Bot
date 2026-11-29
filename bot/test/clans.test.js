@@ -252,6 +252,7 @@ test("!addclan and !removeclan report store failure cleanly and non-admins are r
   store.setFailWrites(false);
   const config = Object.freeze({
     ...validateEnv({
+      BAND_TRANSPORT: "ws",
       AUTH_TOKEN: "secret-tok",
       BOT_USER_NO: "9999",
       CHANNEL_IDS: "C-test1",
@@ -379,6 +380,7 @@ test("!cwlstarted and !cwlnotstarted validate targets, update state immediately,
   }
   const config = Object.freeze({
     ...validateEnv({
+      BAND_TRANSPORT: "ws",
       AUTH_TOKEN: "secret-tok",
       BOT_USER_NO: "9999",
       CHANNEL_IDS: "C-test1",
@@ -447,6 +449,7 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting i
 
   const config = Object.freeze({
     ...validateEnv({
+      BAND_TRANSPORT: "ws",
       AUTH_TOKEN: "secret-tok",
       BOT_USER_NO: "9999",
       CHANNEL_IDS: "C-test1",

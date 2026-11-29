@@ -336,6 +336,7 @@ dbTest("createApp loads saved texts from Postgres and stays online when the data
   await store.setText("guide", "Saved DB Guide", 1001, 7000, "set_text");
 
   const baseEnv = {
+    BAND_TRANSPORT: "ws",
     AUTH_TOKEN: "secret-tok",
     BOT_USER_NO: "9999",
     CHANNEL_IDS: "C-test1",
