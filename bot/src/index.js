@@ -6,7 +6,7 @@ const defaultLogger = require("./logger");
 const { createPermissions } = require("./permissions");
 const { createTexts } = require("./texts");
 const { createRouter } = require("./router");
-const { createConnection } = require("./ws/connection");
+const { createTransport } = require("./transport");
 const { createHealth } = require("./health");
 const { createStore } = require("./store");
 const { createClashClient } = require("./clash");
@@ -26,11 +26,14 @@ function createApp(deps = {}) {
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
   const texts = createTexts(commands, { store, logger, now: nowFn });
   const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
-  const connection = (deps.createConnection || createConnection)({
+  const connection = (deps.createConnection || createTransport)({
     config,
     logger,
     now: nowFn,
+    store,
     WebSocket: deps.WebSocket,
+    puppeteer: deps.puppeteer,
+    sessionManager: deps.sessionManager,
   });
   const sendAlert =
     deps.sendAlert || ((channelId, text) => connection.send(channelId, text, { priority: "alert" }));
@@ -78,6 +81,7 @@ function createApp(deps = {}) {
     getChannelStates: connection.getChannelStates,
     getLastLoginFailure: connection.getLastLoginFailure,
     getLastIncomingAt: connection.getLastIncomingAt,
+    getTransportName: () => connection.transportName || config.BAND_TRANSPORT,
     getDatabaseState: deps.getDatabaseState || store.getDatabaseState,
     getGameDataOldestAt: deps.getGameDataOldestAt || watcher.getGameDataOldestAt,
   });
@@ -139,11 +143,14 @@ function createApp(deps = {}) {
         const boundPort = address && typeof address === "object" ? address.port : config.PORT;
         logger.info(`HTTP server listening on port ${boundPort}`);
 
-        if (config.WS_URL) {
-          connection.connect();
-        } else {
-          logger.warn("WS_URL is not configured; skipping BAND WebSocket connection.");
-        }
+        Promise.resolve()
+          .then(() => connection.connect())
+          .catch((err) => {
+            logger.error(
+              "BAND transport failed to connect:",
+              err && err.message ? err.message : "unknown error"
+            );
+          });
         syncStoreFromStartup()
           .then(() => {
             if (!stopped) {

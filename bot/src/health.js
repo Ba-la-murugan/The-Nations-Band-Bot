@@ -45,6 +45,7 @@ function createHealth(deps = {}) {
   const getChannelStates = deps.getChannelStates || (() => []);
   const getLastLoginFailure = deps.getLastLoginFailure || (() => null);
   const getLastIncomingAt = deps.getLastIncomingAt || (() => 0);
+  const getTransportName = deps.getTransportName || (() => "");
   const getDatabaseState = deps.getDatabaseState || (() => ({ configured: false, ok: true, problemSince: 0 }));
   const getGameDataOldestAt = deps.getGameDataOldestAt || (() => ({ configured: false, oldestAt: 0 }));
 
@@ -138,6 +139,10 @@ function createHealth(deps = {}) {
     const gameData = getGameDataOldestAt();
 
     const lines = [];
+    const transportName = String(getTransportName() || "");
+    if (/^[a-z]{1,16}$/.test(transportName)) {
+      lines.push(`Transport: ${transportName}`);
+    }
     for (const channel of channels) {
       lines.push(
         `Chat ${channel.channelId}: ${formatChannelStateLabel(channel)} (since ${formatIst(channel.since)})`
