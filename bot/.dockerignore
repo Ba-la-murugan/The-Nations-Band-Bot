@@ -1,0 +1,20 @@
+# Keep the image small and free of secrets (SECURITY T1, T14, T16).
+node_modules
+npm-debug.log*
+
+# Never ship environment files or local secrets.
+.env
+.env.*
+!.env.example
+
+# Tests, tooling, and local-only helpers stay out of the runtime image.
+test
+scripts
+db
+Dockerfile
+.dockerignore
+
+# Local notes and session captures.
+dev-secrets
+*.md
+*.log
