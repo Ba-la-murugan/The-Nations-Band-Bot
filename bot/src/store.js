@@ -13,6 +13,8 @@ const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const SAFE_NAME_RE = /^[a-z0-9_]{1,64}$/;
 const MIGRATION_FILE_RE = /^\d{3}_[a-z0-9_]+\.sql$/;
 const MIGRATIONS_DIR = path.resolve(__dirname, "../migrations");
+const SESSION_PAYLOAD_RE = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const MAX_SESSION_PAYLOAD_LENGTH = 262144;
 
 // Creating the bot's own schema keeps first boot and local tests self-sufficient.
 // On the VPS the schema and user already exist (T-P0-07); the statement is then a no-op.
@@ -585,6 +587,38 @@ function createStore(deps = {}) {
     ]);
   }
 
+  // ============================================================
+  // ENCRYPTED BAND SESSION (NFR-03: no container disk state)
+  // ============================================================
+  async function getSession() {
+    const rows = await query("SELECT payload, updated_at FROM bot.band_session WHERE id = 1", []);
+    if (rows.length === 0) return null;
+    return {
+      payload: String(rows[0].payload),
+      updatedAt: toMs(rows[0].updated_at),
+    };
+  }
+
+  async function saveSession(payload, nowMs = nowFn()) {
+    if (typeof payload !== "string" || !SESSION_PAYLOAD_RE.test(payload)) {
+      throw new TypeError("Invalid session payload: expected encrypted text.");
+    }
+    if (payload.length > MAX_SESSION_PAYLOAD_LENGTH) {
+      throw new RangeError("Session payload is too large.");
+    }
+    const ts = assertTimestamp(nowMs);
+    await query(
+      [
+        "INSERT INTO bot.band_session AS session (id, payload, updated_at)",
+        "VALUES (1, $1, $2)",
+        "ON CONFLICT (id) DO UPDATE SET",
+        "  payload = EXCLUDED.payload,",
+        "  updated_at = EXCLUDED.updated_at",
+      ].join(" "),
+      [payload, toDbTime(ts)]
+    );
+  }
+
   async function listRecentChanges(limit = 50) {
     const bounded =
       typeof limit === "number" && Number.isInteger(limit)
@@ -634,6 +668,8 @@ function createStore(deps = {}) {
     getSetting,
     getAllSettings,
     setSetting,
+    getSession,
+    saveSession,
     listRecentChanges,
     close,
   };

@@ -4,7 +4,7 @@
 -- If the website's role has another name, replace "nations_site" everywhere in this file.
 --
 -- Deliberately NOT granted: bot.clans, bot.clan_state, bot.changes, bot.schema_migrations,
--- and no CREATE on schema "bot".
+-- bot.band_session, and no CREATE on schema "bot".
 -- Post-v1 tables (board, text_defaults, command_names, commands) get their own grants
 -- in the migration task that creates them.
 
@@ -15,5 +15,5 @@ GRANT SELECT ON bot.settings, bot.texts TO nations_site;
 GRANT INSERT, UPDATE, DELETE ON bot.texts TO nations_site;
 
 -- Keep the boundaries explicit even if rights were granted by hand earlier.
-REVOKE ALL ON bot.clans, bot.clan_state, bot.changes, bot.schema_migrations FROM nations_site;
+REVOKE ALL ON bot.clans, bot.clan_state, bot.changes, bot.schema_migrations, bot.band_session FROM nations_site;
 REVOKE CREATE ON SCHEMA bot FROM nations_site;
