@@ -29,6 +29,9 @@ const FIXED = Object.freeze({
   SEND_TIMEOUT_MS: 20000,
   PAGE_RELOAD_INTERVAL: 6 * 60 * 60 * 1000,
   SESSION_SAVE_INTERVAL: 15 * 60 * 1000,
+  // Healthchecks.io heartbeat stays inside the 5-15 minute window (SPECS S14).
+  HEARTBEAT_PING_INTERVAL: 10 * 60 * 1000,
+  HEARTBEAT_TIMEOUT: 10000,
 });
 
 function isPlainObject(value) {
@@ -296,6 +299,7 @@ function validateEnv(env = process.env, options = {}) {
   }
 
   const WEIGHT_LIST_URL = validatePublicHttpsUrl(env.WEIGHT_LIST_URL, "WEIGHT_LIST_URL");
+  const HEARTBEAT_URL = validatePublicHttpsUrl(env.HEARTBEAT_URL, "HEARTBEAT_URL");
   const WS_URL = validateHttpsUrl(env.WS_URL, "WS_URL", "wss:");
 
   const rawPort = typeof env.PORT === "string" ? env.PORT.trim() : "";
@@ -326,6 +330,7 @@ function validateEnv(env = process.env, options = {}) {
     COC_API_TOKEN,
     DATABASE_URL,
     WEIGHT_LIST_URL,
+    HEARTBEAT_URL,
     WS_URL,
     PORT,
     LOG_LEVEL,
@@ -429,6 +434,7 @@ function getSecretValues(config) {
     config.DATABASE_URL,
     config.WEIGHT_LIST_URL,
     config.SESSION_ENCRYPTION_KEY,
+    config.HEARTBEAT_URL,
   ].filter(Boolean);
 }
 
