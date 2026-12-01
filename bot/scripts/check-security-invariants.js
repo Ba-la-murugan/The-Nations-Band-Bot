@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const srcRoot = path.resolve(__dirname, "../src");
 
-const FETCH_ALLOWED_FILES = new Set(["store.js", "clash.js", "weight.js"]);
+const FETCH_ALLOWED_FILES = new Set(["store.js", "clash.js", "weight.js", "heartbeat.js"]);
 const ENV_ALLOWED_FILES = new Set(["config.js"]);
 
 function collectJsFiles(dir) {
