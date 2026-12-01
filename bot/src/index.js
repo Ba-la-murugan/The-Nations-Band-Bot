@@ -8,6 +8,7 @@ const { createTexts } = require("./texts");
 const { createRouter } = require("./router");
 const { createTransport } = require("./transport");
 const { createHealth } = require("./health");
+const { createHeartbeat } = require("./heartbeat");
 const { createStore } = require("./store");
 const { createClashClient } = require("./clash");
 const { createClansHandler } = require("./cwl/clans");
@@ -86,6 +87,18 @@ function createApp(deps = {}) {
     getGameDataOldestAt: deps.getGameDataOldestAt || watcher.getGameDataOldestAt,
   });
 
+  const heartbeat =
+    deps.heartbeat ||
+    createHeartbeat({
+      url: config.HEARTBEAT_URL,
+      intervalMs: config.HEARTBEAT_PING_INTERVAL,
+      timeoutMs: config.HEARTBEAT_TIMEOUT,
+      logger,
+      now: nowFn,
+      fetch: deps.fetch,
+      isHealthy: () => health.evaluateHealth().ok,
+    });
+
   const router = createRouter({
     botUserNo: config.BOT_USER_NO,
     permissions,
@@ -155,6 +168,7 @@ function createApp(deps = {}) {
           .then(() => {
             if (!stopped) {
               watcher.start();
+              heartbeat.start();
             }
             resolve({ port: boundPort });
           })
@@ -166,6 +180,7 @@ function createApp(deps = {}) {
   function stop() {
     stopped = true;
     watcher.stop();
+    heartbeat.stop();
     connection.close();
     return new Promise((resolve) => {
       const finish = () => {
@@ -194,6 +209,7 @@ function createApp(deps = {}) {
     watcher,
     connection,
     health,
+    heartbeat,
     router,
     server,
     start,
