@@ -1,134 +1,164 @@
 # Setup and Deployment
 
-Follow these steps to run the bot on a clean PC, capture the BAND login token safely, prepare hosting on Render, and set up uptime monitoring.
+The bot runs two ways: a local Docker stack on your PC for development and live checks, and a container image on the VPS deployed by Dokploy. Both use the same image and the same environment settings.
 
 ---
 
-## 1. Clean PC setup
+## 1. Prerequisites
 
-### Prerequisites
+| Tool | Why |
+|---|---|
+| **Docker Desktop** | Runs `db` (postgres:17), `browser` (chrome-headless-shell), and `bot` |
+| **just** (optional) | Short recipes for the local stack (`justfile`) |
+| **Node.js `24.22.1`** | Only needed to run tests or scripts outside Docker |
 
-- **Git**
-- **Node.js `24.22.1`** (the exact version pinned in `bot/.node-version`)
+---
 
-Verify Node and npm versions:
+## 2. Local stack on your PC
+
+The `compose.yaml` at the repository root defines three services:
+
+| Service | Image / build | Notes |
+|---|---|---|
+| `db` | `postgres:17` | Published on `127.0.0.1:5432` only (never the network) |
+| `browser` | `chromedp/headless-shell:159.0.8154.34` | `--init`, `shm_size: 256mb`, `mem_limit: 1024m`, **no published ports** |
+| `bot` | `bot/Dockerfile` | `PORT=8080`, no published ports, waits for a healthy database |
+
+Create `bot/.env` first (the bot service reads it with `env_file`):
 
 ```powershell
-node -v
-# Expected: v24.22.1
-
-npm -v
+Copy-Item bot\.env.example bot\.env
 ```
 
-### Install dependencies and verify tests
-
-```powershell
-git clone <your-private-repo-url>
-cd "band bot\bot"
-npm ci
-npm test
-```
-
-Expected output at the end of `npm test`:
+Fill in at least:
 
 ```text
-ℹ tests 70
-ℹ suites 0
-ℹ pass 70
-ℹ fail 0
+BAND_TRANSPORT=puppeteer
+BOT_USER_NO=<the bot account's numeric BAND user number>
+CHANNEL_IDS=C-<chat one>,C-<chat two>
+BROWSER_URL=http://browser:9222
+SESSION_ENCRYPTION_KEY=<a long random string, 16+ chars>
+DATABASE_URL=postgres://nations_bot:local-dev-only@db:5432/nations
 ```
 
-### Create `bot/.env`
-
-Copy the placeholder file and fill in your values (never commit `bot/.env` — it is ignored by `.gitignore`):
+Then use the recipes:
 
 ```powershell
-Copy-Item .env.example .env
+just db-setup   # create schema bot, the local website role, migrations, and grants
+just dev        # build and run the bot with the database and browser
+just logs       # follow the container logs
+just down       # stop the local stack
 ```
 
----
+Without `just`, the same steps are `docker compose up -d --wait db`, the SQL in the `db-setup` recipe, then `docker compose up --build bot`.
 
-## 2. Capturing `AUTH_TOKEN`, `BOT_USER_NO`, `WS_URL`, and chat IDs
-
-Because BAND's web chat authenticates via browser session cookies and a WebSocket `cmd 100` handshake, use the local helper script `dev-secrets/fetch-secrets.js` (kept local-only and outside `bot/`).
-
-### One-time setup in `dev-secrets/`
-
-1. Install `puppeteer-core` inside `dev-secrets/` (keep it separate from `bot/package.json`):
-   ```powershell
-   npm --prefix dev-secrets install puppeteer-core@25.17.0
-   ```
-2. Copy `dev-secrets/config.example.json` to `dev-secrets/config.json`.
-3. Open `brave://version` in Brave (logged into the **dedicated bot BAND account**, not your personal account) and copy:
-   - `bravePath` (Executable Path, e.g. `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`)
-   - `userDataDir` (Profile Path's parent `User Data` folder)
-   - `profile` (the profile folder name, e.g. `Default` or `Profile 1`)
-4. **Close all Brave windows** so the profile is not locked.
-
-### Run the token script
-
-```powershell
-node dev-secrets/fetch-secrets.js
-```
-
-When Brave opens BAND:
-- Click into one of the target chats if a chat window does not open automatically.
-- The script intercepts the outgoing `cmd 100` WebSocket handshake in memory, writes `AUTH_TOKEN` and `BOT_USER_NO` directly into `bot/.env` (leaving your other `.env` keys intact), and prints:
-  - the detected `wss://...` endpoint (with query parameters stripped) for `WS_URL`
-  - any visible `C-...` channel IDs for `CHANNEL_IDS`
-  - `token saved` (never printing the token itself)
-
-### Start the bot locally
-
-```powershell
-cd bot
-npm start
-```
-
-Expected startup logs (example with made-up channel ID):
+Expected startup logs (example with made-up chat IDs):
 
 ```text
-[2026-12-02T10:15:00.000Z] [INFO] HTTP server listening on port 3000
-[2026-12-02T10:15:00.100Z] [INFO] Starting 1 channel connections...
-[2026-12-02T10:15:00.400Z] [INFO] Sent auth handshake for channel C-ExampleChat01, waiting for session...
-[2026-12-02T10:15:00.700Z] [INFO] Channel C-ExampleChat01 connected
+[2026-12-07T09:00:00.000Z] [INFO] HTTP server listening on port 8080
+[2026-12-07T09:00:00.050Z] [INFO] Connecting to the shared Chromium container...
+[2026-12-07T09:00:02.100Z] [INFO] Saved BAND session restored.
+[2026-12-07T09:00:03.400Z] [INFO] BAND browser transport ready for 2 chat(s).
+[2026-12-07T09:00:03.500Z] [INFO] Database ready (0 saved text/link override(s) loaded).
 ```
 
-Press `Ctrl+C` to stop cleanly.
+Press `Ctrl+C` (or `just down`) to stop.
 
 ---
 
-## 3. Hosting on Render (Free Web Service)
+## 3. Capturing the BAND session
 
-1. Create a **dedicated Render workspace** for this bot alone so its 750 free monthly instance hours are not shared with other services.
-2. Connect the private GitHub repository and create a new **Web Service** with:
-   - **Root Directory:** `bot`
-   - **Build Command:** `npm ci`
-   - **Start Command:** `npm start`
-   - **Health Check Path:** `/live`
-   - **Environment Variables:**
-     - `NODE_VERSION` = `24.22.1` (matches `bot/.node-version`)
-     - `AUTH_TOKEN`, `BOT_USER_NO`, `CHANNEL_IDS`, `ADMIN_USER_NOS`, `WS_URL`, `LOG_LEVEL=INFO` (and `ALERT_CHANNEL_ID` if used)
-     - Do **not** hardcode `PORT`; Render injects `PORT` automatically.
-3. Deploy and verify `https://<your-render-service>.onrender.com/live` returns `ok` (`200`) and `/health` returns `status: ok` (`200`).
+In `puppeteer` mode the bot signs in with the bot account's BAND cookies and `localStorage`. They are captured once, encrypted, and stored in `bot.band_session`; the browser transport re-saves them every 15 minutes.
+
+### Import a captured session
+
+```powershell
+$env:SESSION_ENCRYPTION_KEY = "<the same key as bot/.env>"
+$env:DATABASE_URL = "postgres://nations_bot:...@127.0.0.1:5432/nations"
+node bot\scripts\save-session.js dev-secrets\band-session.json
+```
+
+The JSON file must look like this (values are yours; cookie values are never printed by the script):
+
+```json
+{
+  "cookies": [
+    { "name": "cookie-name", "value": "cookie-value", "domain": ".band.us", "path": "/", "secure": true }
+  ],
+  "origins": [
+    {
+      "origin": "https://www.band.us",
+      "localStorage": [{ "name": "storage-key", "value": "storage-value" }]
+    }
+  ]
+}
+```
+
+Only `band.us` / `*.band.us` cookies and origins survive validation; anything else is dropped. The file must be under `512 KB`.
+
+> The automated capture helper for this file (drifting `puppeteer-core` profile export from a real browser, task T-P1-09) is not written yet. Until it lands, produce the JSON from the bot account's own browser profile.
+
+### What the browser transport does with it
+
+- Restores the cookies and `localStorage` into a **new isolated `BrowserContext`** (never the shared default context).
+- Opens one tab per bot and listens to every configured chat through the CDP `Network.webSocketFrameReceived` event.
+- Blocks every request that is not `https://*.band.us`, plus fonts, media, and incoming chat images.
+- Reloads the chat tab every 6 hours and re-saves the session every 15 minutes.
+- Exits the process (`exit(1)`) when the shared Chromium container disconnects, so Dokploy restarts the bot.
+
+If the session is signed out, the log says `BAND session is not signed in - capture fresh cookies with dev-secrets.` and `/health` returns `503`.
 
 ---
 
-## 4. Cron keep-awake and failure alerts
+## 4. Releasing to the VPS (GHCR → Dokploy)
 
-Render's free web service spins down after 15 minutes of inactivity. Set up two jobs in a free external cron service (for example cron-job.org):
+`.github/workflows/ci.yml` runs on every push and pull request:
 
-| Job | Target URL | Method | Interval | Alert rule |
-|---|---|---|---|---|
-| Keep-awake | `https://<your-service>.onrender.com/live` | `GET` or `HEAD` | Every `10 minutes` | Optional |
-| Health alert | `https://<your-service>.onrender.com/health` | `GET` | Every `30 minutes` | Email on non-`200` (triggers when `/health` returns `503`) |
+1. **`test`** — `postgres:17` service, `npm ci --ignore-scripts`, `npm run lint:security`, `npm audit --audit-level=high`, `npm test`.
+2. **`image`** — only on a push to `master`: builds `bot/Dockerfile` and pushes `ghcr.io/<owner>/<repo>:<sha>` and `:latest`.
+3. **`deploy`** — only on a push to `master`: POSTs the Dokploy deploy webhook, which pulls the new image.
+
+Repository setup (owner):
+
+- Add the repository secret `DOKPLOY_DEPLOY_WEBHOOK` (from the Dokploy application's deploy webhook). The deploy job **fails loudly** when it is missing.
+- GHCR authentication uses the built-in `GITHUB_TOKEN`; no extra secret is needed.
+
+Dokploy application settings (owner):
+
+- Image source: the GHCR image above.
+- Environment: `BAND_TRANSPORT`, `BOT_USER_NO`, `CHANNEL_IDS`, `ADMIN_USER_NOS`, `ALERT_CHANNEL_ID`, `BROWSER_URL`, `SESSION_ENCRYPTION_KEY`, `DATABASE_URL`, `COC_API_TOKEN`, `WEIGHT_LIST_URL`, `HEARTBEAT_URL`, `LOG_LEVEL`.
+- Health check path: `/live` (the container listens on `8080` internally).
+- Rollback enabled on a failed health check; no public domain is mapped to the bot.
+- The shared `chrome-headless-shell` container runs next to the bot (same internal network, `BROWSER_URL=http://<container>:9222`, no published ports).
 
 ---
 
-## 5. Preparing Clash of Clans API & Cloudflare D1 (Phase 2+)
+## 5. Healthchecks.io alerts
 
-When preparing credentials for upcoming CWL tracking and persistence features:
+1. Create one check in Healthchecks.io and set its period to `15` minutes (the bot pings every `10` minutes; any period from `5` to `15` minutes works).
+2. Copy the check's ping URL into `HEARTBEAT_URL`.
+3. Connect the integration to Discord, and let Dokploy also send its own deploy/rollback notices to Discord.
 
-- **Clash of Clans API token:** Create a key on the Clash of Clans developer portal allowlisted to the RoyaleAPI proxy IP (`45.79.218.79`) and store it in `COC_API_TOKEN`. The bot calls `https://cocproxy.royaleapi.dev/v1` directly.
-- **Cloudflare D1 database:** Because Cloudflare `D1:Edit` API tokens apply at the **account level** rather than per database UUID, create a **dedicated Cloudflare account** separate from any website databases, create one D1 database on the Workers Free plan, and store `D1_ACCOUNT_ID`, `D1_DATABASE_ID`, and `D1_API_TOKEN` in `bot/.env` and Render's secret environment settings.
-- **War weight list (`WEIGHT_LIST_URL`, optional):** Convert the `.xlsx` sheet into a Google Sheet and set `WEIGHT_LIST_URL` (kept secret in `bot/.env` and Render) to its CSV or TSV export URL (for example `https://docs.google.com/spreadsheets/d/<sheet-id>/export?format=csv` or a published-to-web `output=csv` link). Leave it blank until the sheet contains `#`-prefixed player tags.
+The bot pings only while `/health` is `ok`, so an expired BAND session or a dead database stops the pings and raises the alert.
+
+---
+
+## 6. Game data and the war weight list
+
+- **Clash of Clans API token:** create a key on the Clash of Clans developer portal, allowlisted to the RoyaleAPI proxy IP (`45.79.218.79`), and store it in `COC_API_TOKEN`. The bot calls `https://cocproxy.royaleapi.dev/v1` directly.
+- **War weight list (`WEIGHT_LIST_URL`, optional):** publish the sheet as CSV/TSV (for example `https://docs.google.com/spreadsheets/d/<sheet-id>/export?format=csv`) and keep the URL secret. The list must contain `#`-prefixed player tags; nothing from it is cached or logged.
+
+---
+
+## 7. Backups
+
+The VPS keeps the database on a Docker volume, so a nightly encrypted `pg_dump` uploaded to Google Drive with `rclone` (owner-run cron) is the recovery path. Test a restore into a scratch database before the first real release, and repeat the drill after schema changes.
+
+---
+
+## 8. Live verification checklist (private test chat)
+
+1. **Public commands:** send `!ping`, `!help`, `;help`, `!cwl`, `!clans`, `!guide`, `!bonus`, `!fwa`, `!links`, `!base`, `!th15`, `!th 15`, and `!th99`, plus non-commands (`;)`, `! help`) to confirm non-commands get no reply.
+2. **Admin gate:** send `!admin` and `!status` from an admin account and check the replies; send them from a non-admin account and confirm `"Unavailable command. Use !help for list of commands."`.
+3. **Internal endpoints:** from the VPS host, `curl` the container's `/live` (`200 ok`) and `/health` (`200 status: ok`).
+4. **Failure drill (once):** stop the database container and confirm `/health` turns `503`, the heartbeat stops pinging, and Discord receives the Healthchecks.io alert; then start it again.
