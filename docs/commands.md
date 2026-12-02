@@ -2,6 +2,13 @@
 
 The bot listens to incoming chat messages on every configured BAND channel and responds to recognized commands.
 
+Two transports exist, selected with `BAND_TRANSPORT`:
+
+- **`puppeteer` (default):** one shared headless browser session with a tab per bot listens to every configured chat. Replies are typed into BAND's own chat composer, one at a time.
+- **`ws` (fallback):** the text-only WebSocket client, using `WS_URL` and `AUTH_TOKEN`.
+
+Either way, the bot ignores messages it sent itself, so its own replies can never trigger another command.
+
 ## How command recognition works
 
 A message is treated as a command when **all** of the following are true:
@@ -157,13 +164,14 @@ Admin commands:
 ```
 
 #### `!status`
-All timestamps in `!status` use `YYYY-MM-DD HH:MM:SS IST` (UTC+05:30). Before database and game data modules are configured, those two lines report `not set up`:
+All timestamps in `!status` use `YYYY-MM-DD HH:MM:SS IST` (UTC+05:30). The first line names the active transport. When the database or game data is not configured, those lines report `not set up`:
 ```text
+Transport: puppeteer
 Chat C-ExampleChat01: connected (since 2026-12-02 10:15:00 IST)
 Uptime: 1h 23m 45s
 Last login failure: none
-Database: not set up
-Game data: not set up
+Database: ok
+Game data: 45s old
 ```
 
 #### `!addclan <tag or link> [...]`
@@ -228,9 +236,9 @@ PlayerTwo (#9V8U2L0Q)
 Shows up to `30` lines followed by `and <n> more` if longer, or `Everyone in the Master 1 clans is on the list.` when every counted Master 1 member is listed. Returns dedicated messages when `WEIGHT_LIST_URL` is unset, unreadable/too large, or contains no tags yet.
 
 Possible per-chat states reported by `!status`:
-- `connected` — WebSocket is open and authenticated with a session ID (`sid`).
-- `reconnecting` — Socket is closed/connecting and backoff reconnect is scheduled.
-- `needs a new token` — BAND refused login (no `sid` in `10100` reply, or 3 consecutive fast disconnects `< 15s`).
+- `connected` — the chat tab is open and listening (browser mode), or the socket is authenticated with a session ID (WebSocket mode).
+- `reconnecting` — the browser or socket is reconnecting with backoff.
+- `needs a new token` — BAND refused the login: the saved browser session is signed out, or the WebSocket handshake returned no `sid` (or closed three times quickly).
 
 ---
 
