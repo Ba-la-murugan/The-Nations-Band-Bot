@@ -239,3 +239,21 @@ test("validateEnv requires AUTH_TOKEN only in ws fallback mode", () => {
     /AUTH_TOKEN/
   );
 });
+
+test("validateEnv accepts only a public HTTPS HEARTBEAT_URL and keeps it secret", () => {
+  const cfg = validateEnv(browserEnv({ HEARTBEAT_URL: "https://hc-ping.com/private-token" }));
+  assert.equal(cfg.HEARTBEAT_URL, "https://hc-ping.com/private-token");
+  assert.equal(cfg.HEARTBEAT_PING_INTERVAL, 10 * 60 * 1000);
+  assert.ok(getSecretValues(cfg).includes("https://hc-ping.com/private-token"));
+
+  assert.equal(validateEnv(browserEnv()).HEARTBEAT_URL, "");
+  for (const bad of [
+    "http://hc-ping.com/private-token",
+    "https://127.0.0.1/ping",
+    "https://localhost/ping",
+    "https://[::1]/ping",
+    "https://user:pass@hc-ping.com/ping",
+  ]) {
+    assert.throws(() => validateEnv(browserEnv({ HEARTBEAT_URL: bad })), /HEARTBEAT_URL/, bad);
+  }
+});
