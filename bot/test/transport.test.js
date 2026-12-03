@@ -57,6 +57,9 @@ function fakeTimers() {
     clearTimeout: () => {},
     setInterval: () => 2,
     clearInterval: () => {},
+    dnsLookup: async () => {
+      throw new Error("ENOTFOUND");
+    },
   };
 }
 
