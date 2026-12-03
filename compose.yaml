@@ -4,6 +4,13 @@
 # Nothing here is reachable from the network: no published bot or browser ports (P4, T21).
 
 name: nations-band-bot
+# This project name scopes every resource below:
+#   containers  nations-band-bot-<service>      (db, browser, bot)
+#   image       nations-band-bot-bot            (Compose default for the built service)
+#   networks    nations-band-bot_default, nations-band-bot_browser-net
+#   volume      nations-band-bot_db-data
+# Keep the name and the volume keys stable: renaming them would orphan running
+# containers and the existing database data instead of reusing them.
 
 services:
   db:

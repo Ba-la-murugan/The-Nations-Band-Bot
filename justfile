@@ -1,35 +1,50 @@
 # Local development tasks for the Nations BAND Bot (PLAN R23, T-P1-13).
 set shell := ["powershell.exe", "-NoLogo", "-Command"]
 
+# Stable Compose project identity, matching the top-level `name:` in compose.yaml.
+# Passing it explicitly keeps every recipe on the same resources even when
+# COMPOSE_PROJECT_NAME is exported in the shell.
+project := "nations-band-bot"
+compose := "docker compose --project-name " + project
+
 # Matches the local `db` service in compose.yaml (localhost only).
 test_db_url := "postgres://nations_bot:local-dev-only@127.0.0.1:5432/nations"
 
+# Start the local stack in the background; rebuilds only a missing image.
+up:
+    {{compose}} up -d --remove-orphans
+
 # Start the local Postgres container and wait until it is healthy.
 db:
-    docker compose up -d --wait db
+    {{compose}} up -d --wait db
 
 # Create the local schema, website test role, migrations, and grants (SPECS S12).
 db-setup: db
-    docker compose exec -T db psql -U nations_bot -d nations -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS bot AUTHORIZATION nations_bot;"
-    docker compose exec -T db psql -U nations_bot -d nations -v ON_ERROR_STOP=1 -f /sql/local-dev-role.sql
+    {{compose}} exec -T db psql -U nations_bot -d nations -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS bot AUTHORIZATION nations_bot;"
+    {{compose}} exec -T db psql -U nations_bot -d nations -v ON_ERROR_STOP=1 -f /sql/local-dev-role.sql
     $env:DATABASE_URL = "{{test_db_url}}"; node bot/scripts/migrate.js
-    docker compose exec -T db psql -U nations_bot -d nations -v ON_ERROR_STOP=1 -f /sql/site-user.sql
+    {{compose}} exec -T db psql -U nations_bot -d nations -v ON_ERROR_STOP=1 -f /sql/site-user.sql
 
-# Build and run the bot with the shared browser and database (attached logs).
+# Run the bot with the browser and database, attached logs (first run builds).
 dev: db
-    docker compose up --build bot
+    {{compose}} up bot
 
-# Build only the bot image.
+# Build this project's images explicitly, without restarting anything.
 build:
-    docker compose build bot
+    {{compose}} build
 
-# Stop the local containers.
+# Rebuild this project's images and restart the stack on the fresh image.
+rebuild:
+    {{compose}} build
+    {{compose}} up -d --remove-orphans
+
+# Stop this project's containers and networks; images and volumes are kept.
 down:
-    docker compose down
+    {{compose}} down --remove-orphans
 
 # Follow the container logs.
 logs:
-    docker compose logs -f
+    {{compose}} logs -f
 
 # Static security invariant check (no database needed).
 lint:
