@@ -5,15 +5,33 @@
 // The file is a local capture of the bot account's BAND cookies + localStorage made on the
 // owner's PC. It is encrypted with SESSION_ENCRYPTION_KEY before it leaves this process, so
 // the database only ever holds ciphertext. Cookie values are never printed.
+//
+// Only SESSION_ENCRYPTION_KEY and DATABASE_URL are needed here, so a session can be imported
+// before the rest of the BAND settings are filled in.
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { loadConfig } = require("../src/config");
+const dotenv = require("dotenv");
 const defaultLogger = require("../src/logger");
 const { createStore } = require("../src/store");
 const { createSessionCipher } = require("../src/transport/session");
 
 const MAX_FILE_BYTES = 512 * 1024;
+
+function loadSessionSettings() {
+  const envPath = path.resolve(__dirname, "../.env");
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath, quiet: true });
+  }
+  return {
+    sessionKey:
+      typeof process.env.SESSION_ENCRYPTION_KEY === "string"
+        ? process.env.SESSION_ENCRYPTION_KEY.trim()
+        : "",
+    databaseUrl:
+      typeof process.env.DATABASE_URL === "string" ? process.env.DATABASE_URL.trim() : "",
+  };
+}
 
 async function main(argv) {
   const target = typeof argv[2] === "string" ? argv[2].trim() : "";
@@ -32,18 +50,27 @@ async function main(argv) {
     }
     raw = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
-    console.error("The session file could not be read as JSON.");
+    console.error(`The session file could not be read as JSON: ${target}`);
     return 1;
   }
 
-  const { config } = loadConfig({ skipCommandsFile: true });
+  const { sessionKey, databaseUrl } = loadSessionSettings();
+  if (!sessionKey) {
+    console.error("SESSION_ENCRYPTION_KEY is not set.");
+    return 1;
+  }
+  if (!databaseUrl) {
+    console.error("DATABASE_URL is not set.");
+    return 1;
+  }
+
   const logger = defaultLogger;
-  logger.setLevel(config.LOG_LEVEL);
-  logger.setSecrets([config.SESSION_ENCRYPTION_KEY, config.DATABASE_URL].filter(Boolean));
+  logger.setLevel("INFO");
+  logger.setSecrets([sessionKey, databaseUrl]);
 
   let payload;
   try {
-    payload = createSessionCipher(config.SESSION_ENCRYPTION_KEY).encrypt({
+    payload = createSessionCipher(sessionKey).encrypt({
       ...raw,
       savedAt: Date.now(),
     });
@@ -52,7 +79,7 @@ async function main(argv) {
     return 1;
   }
 
-  const store = createStore({ config, logger });
+  const store = createStore({ config: { DATABASE_URL: databaseUrl }, logger });
   try {
     await store.initSchema();
     await store.saveSession(payload, Date.now());
@@ -77,4 +104,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { main };
+module.exports = { main, loadSessionSettings };
