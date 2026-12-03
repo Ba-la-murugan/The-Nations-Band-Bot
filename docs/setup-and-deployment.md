@@ -75,11 +75,12 @@ In `puppeteer` mode the bot signs in with the bot account's BAND cookies and `lo
 The local helper `dev-secrets/fetch-secrets.js` opens Brave with the bot account's profile, waits for the BAND login handshake, saves `AUTH_TOKEN` and `BOT_USER_NO` into `bot/.env`, and writes the `*.band.us` cookies plus `localStorage` to `dev-secrets/band-session.json`. It never prints a cookie or token.
 
 ```powershell
-npm --prefix dev-secrets install puppeteer-core@25.17.0
 Copy-Item dev-secrets\config.example.json dev-secrets\config.json
 # Fill in bravePath / userDataDir / profile from brave://version, then close all Brave windows.
 node dev-secrets\fetch-secrets.js
 ```
+
+The helper reuses the `puppeteer-core` copy inside `bot/node_modules`. If that is missing, run `npm --prefix dev-secrets install puppeteer-core@25.17.0` once.
 
 The script prints the number of cookies and storage items it saved, and the import command to run next.
 
