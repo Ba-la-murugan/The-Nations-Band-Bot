@@ -24,7 +24,7 @@ Public engineering guide for contributors and coding agents working in this repo
 
 ## How to run and test
 
-- With `just` + Docker Desktop: `just db-setup`, `just dev`, `just test`, `just lint`, `just down`, `just logs`.
+- With `just` + Docker Desktop: `just db-setup`, `just up`, `just dev`, `just build`, `just rebuild`, `just test`, `just lint`, `just down`, `just logs`.
 - Plain Node.js (with a local `postgres:17` database configured in `bot/.env`):
   - `cd bot && npm ci`
   - `npm test`

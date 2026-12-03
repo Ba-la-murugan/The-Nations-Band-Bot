@@ -45,12 +45,15 @@ Then use the recipes:
 
 ```powershell
 just db-setup   # create schema bot, the local website role, migrations, and grants
-just dev        # build and run the bot with the database and browser
+just up         # start the whole stack in the background (builds only a missing image)
+just dev        # run the bot with the database and browser, with attached logs
+just build      # build the images on purpose
+just rebuild    # rebuild the images and restart the stack on them
 just logs       # follow the container logs
-just down       # stop the local stack
+just down       # stop the local stack, keeping images and the database volume
 ```
 
-Without `just`, the same steps are `docker compose up -d --wait db`, the SQL in the `db-setup` recipe, then `docker compose up --build bot`.
+Without `just`, the same steps are `docker compose --project-name nations-band-bot up -d --wait db`, the SQL in the `db-setup` recipe, then `docker compose --project-name nations-band-bot up -d` (or `... up bot` for attached logs). The fixed project name keeps every container, network and the database volume under `nations-band-bot`, and plain startup never rebuilds an image that already exists.
 
 Expected startup logs (example with made-up chat IDs):
 

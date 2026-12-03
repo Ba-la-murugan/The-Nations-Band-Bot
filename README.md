@@ -43,11 +43,11 @@ A Node.js chat bot for The Nations' BAND chats that replies to `!` and `;` comma
 Copy-Item bot\.env.example bot\.env
 ```
 
-3. Create the local database schema and run the stack:
+3. Create the local database schema and start the stack:
 
 ```powershell
 just db-setup
-just dev
+just up   # background; use "just dev" to see the logs instead
 ```
 
 4. Run the full test suite (includes the Postgres tests):
