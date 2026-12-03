@@ -70,6 +70,7 @@ async function flush(rounds = 12) {
 function createFakePuppeteer(options = {}) {
   const cdpHandlers = new Map();
   const pageHandlers = new Map();
+  const pageMultiHandlers = new Map();
   const browserHandlers = new Map();
   const calls = {
     connect: [],
@@ -94,10 +95,30 @@ function createFakePuppeteer(options = {}) {
     async setRequestInterception() {},
     on(event, fn) {
       pageHandlers.set(event, fn);
+      if (!pageMultiHandlers.has(event)) pageMultiHandlers.set(event, new Set());
+      pageMultiHandlers.get(event).add(fn);
     },
+    ...(options.supportOff
+      ? {
+          off(event, fn) {
+            const set = pageMultiHandlers.get(event);
+            if (set) set.delete(fn);
+          },
+        }
+      : {}),
     async goto(url) {
       calls.navigations.push(url);
       this.currentUrl = options.gotoUrl ? options.gotoUrl(url) : url;
+      if (options.onGoto) {
+        const emitResponse = async (res) => {
+          const set = pageMultiHandlers.get("response");
+          if (!set) return;
+          for (const fn of Array.from(set)) {
+            await fn(res);
+          }
+        };
+        await options.onGoto(url, emitResponse);
+      }
     },
     async reload() {
       calls.reloads.push(this.currentUrl);
@@ -664,4 +685,60 @@ test("resolveBrowserUrl resolves container hostnames to IPs for Chromium Host ch
     }),
     "http://browser:9222"
   );
+});
+
+test("client discovers bandId from BAND JSON responses, opens chat, and reuses open tab on reply", async () => {
+  const fake = createFakePuppeteer({
+    supportOff: true,
+    async onGoto(url, emitResponse) {
+      if (url === "https://www.band.us/") {
+        // Non-band origin must be ignored.
+        await emitResponse({
+          url: () => "https://evil.example/v2.3.0/get_band_list",
+          headers: () => ({ "content-type": "application/json" }),
+          text: async () => JSON.stringify({ bands: [{ band_no: 999999 }] }),
+        });
+        await emitResponse({
+          url: () => "https://api-sg.band.us/v2.3.0/get_band_list",
+          headers: () => ({ "content-type": "application/json" }),
+          text: async () => JSON.stringify({ bands: [{ band_no: 102450842 }] }),
+        });
+      }
+      if (url === "https://www.band.us/band/102450842/chat") {
+        await emitResponse({
+          url: () => "https://api-sg.band.us/v2.0.0/get_open_chat_channels",
+          headers: () => ({ "content-type": "application/json" }),
+          text: async () => JSON.stringify({ result_data: { channels: [{ channel_id: "C-test1" }] } }),
+        });
+      }
+    },
+  });
+
+  const client = createPuppeteerClient({
+    config: makeConfig(),
+    logger: createSilentLogger(),
+    puppeteer: fake.puppeteer,
+    ...fakeTimers(),
+  });
+  await client.connect();
+
+  assert.deepEqual(fake.calls.navigations, [
+    "https://www.band.us/",
+    "https://www.band.us/band/102450842/chat",
+    "https://www.band.us/band/102450842/chat/C-test1",
+  ]);
+
+  const navCountBeforeSend = fake.calls.navigations.length;
+  assert.equal(client.send("C-test1", "pong", {}), true);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(
+    fake.calls.navigations.length,
+    navCountBeforeSend,
+    "should not reload when already on the target chat URL"
+  );
+  assert.equal(fake.page.typed, "pong");
+  assert.deepEqual(fake.page.keys, ["Enter"]);
+  client.close();
 });
