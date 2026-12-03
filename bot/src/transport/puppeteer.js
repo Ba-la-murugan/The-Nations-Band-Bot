@@ -6,14 +6,20 @@
 // Network.webSocketFrameReceived listener, and a single queued tab navigation per reply.
 // BAND's own page is never used for scraping members; only chat frames are read.
 
+const dns = require("node:dns");
+const net = require("node:net");
+
 const BAND_HOME_URL = "https://www.band.us/";
 const BAND_CHAT_URL_TEMPLATE = "https://www.band.us/band/{channelId}/chat";
+const BAND_SCOPED_CHAT_URL_TEMPLATE = "https://www.band.us/band/{bandId}/chat/{channelId}";
 const LOGIN_URL_RE = /\/(sign-?in|login|auth)(\/|\?|$)/i;
+const BAND_ID_HREF_RE = /\/band\/(\d+)(?:\/|$|\?)/;
+const ALLOWED_STATIC_ASSET_HOSTS = new Set(["ssl.pstatic.net"]);
 const BLOCKED_RESOURCE_TYPES = new Set(["font", "media"]);
 const MAX_COOLDOWN_ENTRIES = 500;
 const SELECTORS = Object.freeze({
-  // BAND's chat composer is a contenteditable box.
-  composer: '[contenteditable="true"]',
+  // BAND desktop web uses textarea._messageTextArea; keep contenteditable as fallback.
+  composer: 'textarea._messageTextArea, textarea.chatWriteAreaBox, [contenteditable="true"]',
 });
 
 function isAllowedRequestUrl(rawUrl) {
@@ -24,9 +30,12 @@ function isAllowedRequestUrl(rawUrl) {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "wss:") return false;
   const host = parsed.hostname.toLowerCase();
-  return host === "band.us" || host.endsWith(".band.us");
+  if (parsed.protocol === "wss:") {
+    return host === "band.us" || host.endsWith(".band.us");
+  }
+  if (parsed.protocol !== "https:") return false;
+  return host === "band.us" || host.endsWith(".band.us") || ALLOWED_STATIC_ASSET_HOSTS.has(host);
 }
 
 function isLoginUrl(rawUrl) {
@@ -38,8 +47,41 @@ function isLoginUrl(rawUrl) {
   }
 }
 
-function buildChatUrl(template, channelId) {
-  return String(template).replace("{channelId}", encodeURIComponent(channelId));
+function buildChatUrl(template, channelId, bandId = null) {
+  if (bandId && String(template) === BAND_CHAT_URL_TEMPLATE) {
+    return BAND_SCOPED_CHAT_URL_TEMPLATE.replace("{bandId}", encodeURIComponent(String(bandId))).replace(
+      "{channelId}",
+      encodeURIComponent(channelId)
+    );
+  }
+  return String(template)
+    .replace("{bandId}", encodeURIComponent(String(bandId || "")))
+    .replace("{channelId}", encodeURIComponent(channelId));
+}
+
+// Chromium DevTools rejects /json/version requests whose Host header is not localhost or an IP.
+// Resolving Docker service hostnames (e.g. "browser") to their IP lets puppeteer.connect work
+// in both local Compose and Dokploy without changing BROWSER_URL.
+async function resolveBrowserUrl(rawUrl, lookup = dns.promises.lookup) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === "localhost" || net.isIP(host) !== 0) {
+    return rawUrl;
+  }
+  try {
+    const resolved = await lookup(host);
+    const address = typeof resolved === "string" ? resolved : resolved && resolved.address;
+    if (typeof address !== "string" || net.isIP(address) === 0) return rawUrl;
+    parsed.hostname = address.includes(":") ? `[${address}]` : address;
+    return parsed.toString().replace(/\/$/, "");
+  } catch {
+    return rawUrl;
+  }
 }
 
 function createPuppeteerClient(deps = {}) {
@@ -54,11 +96,13 @@ function createPuppeteerClient(deps = {}) {
   const clearPeriodic = deps.clearInterval || clearInterval;
   const exit = typeof deps.exit === "function" ? deps.exit : (code) => process.exit(code);
   const sessionManager = deps.sessionManager || null;
+  const dnsLookup = typeof deps.dnsLookup === "function" ? deps.dnsLookup : dns.promises.lookup;
   const selectors = { ...SELECTORS, ...(deps.selectors || {}) };
   const chatUrlTemplate =
     typeof deps.chatUrlTemplate === "string" ? deps.chatUrlTemplate : BAND_CHAT_URL_TEMPLATE;
 
   const channelStates = new Map();
+  const channelBandIds = new Map();
   const cooldowns = new Map();
   const channelSends = new Map();
   const sendQueue = [];
@@ -164,8 +208,9 @@ function createPuppeteerClient(deps = {}) {
     if (closed) return;
     const puppeteer = loadPuppeteer();
     logger.info("Connecting to the shared Chromium container...");
+    const browserURL = await resolveBrowserUrl(CONFIG.BROWSER_URL, dnsLookup);
     const nextBrowser = await puppeteer.connect({
-      browserURL: CONFIG.BROWSER_URL,
+      browserURL,
       defaultViewport: null,
     });
     if (closed) {
@@ -186,6 +231,11 @@ function createPuppeteerClient(deps = {}) {
     if (typeof page.setDefaultTimeout === "function") {
       page.setDefaultTimeout(CONFIG.PAGE_LOAD_TIMEOUT_MS);
     }
+    if (typeof page.on === "function") {
+      page.on("dialog", (dialog) => {
+        dialog.dismiss().catch(() => {});
+      });
+    }
     await installRequestRules(page);
 
     cdp = await page.createCDPSession();
@@ -194,6 +244,25 @@ function createPuppeteerClient(deps = {}) {
 
     const session = sessionManager ? await sessionManager.load() : null;
     await applyCookies(context, page, session);
+
+    const discoveredBandIds = new Set();
+    const onHomeResponse = async (res) => {
+      try {
+        const u = new URL(res.url());
+        if (u.hostname !== "band.us" && !u.hostname.endsWith(".band.us")) return;
+        const ct = (res.headers && res.headers()["content-type"]) || "";
+        if (!ct.includes("json")) return;
+        if (!u.pathname.includes("band_list")) return;
+        const text = await res.text();
+        if (text.length > 2 * 1024 * 1024) return;
+        for (const match of text.matchAll(/"band_no"\s*:\s*(\d{4,15})/g)) {
+          discoveredBandIds.add(match[1]);
+        }
+      } catch {
+        // Ignore unreadable responses.
+      }
+    };
+    if (typeof page.on === "function") page.on("response", onHomeResponse);
 
     await page.goto(BAND_HOME_URL, {
       waitUntil: "domcontentloaded",
@@ -205,6 +274,7 @@ function createPuppeteerClient(deps = {}) {
     }
 
     if (isLoginUrl(page.url())) {
+      if (typeof page.off === "function") page.off("response", onHomeResponse);
       for (const state of channelStates.values()) {
         state.loginRefused = true;
         setStatus(state, "re-auth-needed");
@@ -214,6 +284,8 @@ function createPuppeteerClient(deps = {}) {
       return;
     }
 
+    await discoverAndOpenChat(page, discoveredBandIds, onHomeResponse);
+
     for (const state of channelStates.values()) {
       setStatus(state, "connected");
     }
@@ -221,6 +293,110 @@ function createPuppeteerClient(deps = {}) {
     startTimers();
     if (session) logger.info("Saved BAND session restored.");
     logger.info(`BAND browser transport ready for ${channelStates.size} chat(s).`);
+  }
+
+  // BAND only opens its chat WebSocket on /band/<bandId>/chat/<channelId>, not on the home page.
+  // Discover each configured channelId's numeric bandId from BAND's own chat-list responses, then
+  // open the first configured chat so incoming frames start flowing immediately.
+  async function discoverAndOpenChat(target, discoveredBandIds, onHomeResponse) {
+    if (!target || closed || channelStates.size === 0) {
+      if (typeof target.off === "function" && onHomeResponse) target.off("response", onHomeResponse);
+      return;
+    }
+
+    // Wait briefly for BAND's get_band_list JSON response on the home page (no-op in mock tests).
+    const isRealPage = typeof target.off === "function";
+    if (isRealPage) {
+      for (let i = 0; i < 20 && !closed && discoveredBandIds.size === 0; i += 1) {
+        await delay(250);
+      }
+      if (onHomeResponse) target.off("response", onHomeResponse);
+    }
+
+    const bandIds = Array.from(discoveredBandIds).slice(0, 20);
+    if (bandIds.length === 0) {
+      try {
+        const hrefs = await target.evaluate(() =>
+          typeof document === "undefined"
+            ? []
+            : Array.from(document.querySelectorAll('a[href*="/band/"]')).map(
+                (el) => el.getAttribute("href") || ""
+              )
+        );
+        if (Array.isArray(hrefs)) {
+          const seen = new Set();
+          for (const href of hrefs) {
+            const match = BAND_ID_HREF_RE.exec(String(href));
+            if (match && !seen.has(match[1])) {
+              seen.add(match[1]);
+              bandIds.push(match[1]);
+              if (bandIds.length >= 20) break;
+            }
+          }
+        }
+      } catch {
+        return;
+      }
+    }
+
+    if (bandIds.length === 0) return;
+
+    const allMapped = () => {
+      for (const cid of channelStates.keys()) {
+        if (!channelBandIds.has(cid)) return false;
+      }
+      return true;
+    };
+
+    for (const bandId of bandIds) {
+      if (closed || allMapped()) break;
+      let sawChatApi = false;
+      const onResponse = async (res) => {
+        try {
+          const u = new URL(res.url());
+          if (u.hostname !== "band.us" && !u.hostname.endsWith(".band.us")) return;
+          const ct = (res.headers && res.headers()["content-type"]) || "";
+          if (!ct.includes("json")) return;
+          const text = await res.text();
+          if (text.length > 2 * 1024 * 1024) return;
+          if (u.pathname.includes("chat_channels")) sawChatApi = true;
+          for (const cid of channelStates.keys()) {
+            if (!channelBandIds.has(cid) && text.includes(cid)) {
+              channelBandIds.set(cid, bandId);
+            }
+          }
+        } catch {
+          // Ignore unreadable responses.
+        }
+      };
+
+      if (typeof target.on === "function") target.on("response", onResponse);
+      try {
+        await target.goto(`https://www.band.us/band/${encodeURIComponent(bandId)}/chat`, {
+          waitUntil: "domcontentloaded",
+          timeout: CONFIG.PAGE_LOAD_TIMEOUT_MS,
+        });
+        for (let i = 0; i < 16 && !closed && !allMapped() && !sawChatApi; i += 1) {
+          await delay(250);
+        }
+        if (sawChatApi && !allMapped()) await delay(300);
+      } catch {
+        // Skip unreachable Band and continue.
+      } finally {
+        if (typeof target.off === "function") target.off("response", onResponse);
+      }
+    }
+
+    const firstChannelId = channelStates.keys().next().value;
+    const firstBandId = firstChannelId ? channelBandIds.get(firstChannelId) : null;
+    if (firstChannelId && firstBandId && !closed) {
+      const chatUrl = buildChatUrl(chatUrlTemplate, firstChannelId, firstBandId);
+      await target.goto(chatUrl, {
+        waitUntil: "domcontentloaded",
+        timeout: CONFIG.PAGE_LOAD_TIMEOUT_MS,
+      });
+      logger.info(`Opened BAND chat listener for ${channelBandIds.size}/${channelStates.size} chat(s).`);
+    }
   }
 
   function onBrowserDisconnected() {
@@ -509,10 +685,18 @@ function createPuppeteerClient(deps = {}) {
       return false;
     }
     try {
-      await page.goto(buildChatUrl(chatUrlTemplate, item.channelId), {
-        waitUntil: "domcontentloaded",
-        timeout: CONFIG.PAGE_LOAD_TIMEOUT_MS,
-      });
+      const targetUrl = buildChatUrl(
+        chatUrlTemplate,
+        item.channelId,
+        channelBandIds.get(item.channelId) || null
+      );
+      const currentUrl = typeof page.url === "function" ? page.url().split("?")[0] : "";
+      if (currentUrl !== targetUrl) {
+        await page.goto(targetUrl, {
+          waitUntil: "domcontentloaded",
+          timeout: CONFIG.PAGE_LOAD_TIMEOUT_MS,
+        });
+      }
       if (isLoginUrl(page.url())) {
         recordLoginFailure(item.channelId, "BAND showed the login page");
         state.loginRefused = true;
@@ -619,5 +803,6 @@ module.exports = {
   isAllowedRequestUrl,
   isLoginUrl,
   buildChatUrl,
+  resolveBrowserUrl,
   createPuppeteerClient,
 };

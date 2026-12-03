@@ -11,6 +11,7 @@ const {
   isAllowedRequestUrl,
   isLoginUrl,
   buildChatUrl,
+  resolveBrowserUrl,
   BAND_CHAT_URL_TEMPLATE,
 } = require("../src/transport/puppeteer");
 const { createTransport, resolveTransportName } = require("../src/transport");
@@ -207,6 +208,9 @@ test("only band.us origins are allowed, and login pages are recognised", () => {
   assert.equal(isAllowedRequestUrl("https://www.band.us/band/1"), true);
   assert.equal(isAllowedRequestUrl("https://band.us/"), true);
   assert.equal(isAllowedRequestUrl("https://api.band.us/v1/chat"), true);
+  assert.equal(isAllowedRequestUrl("wss://chat-sg-ss1.band.us/chat"), true);
+  assert.equal(isAllowedRequestUrl("https://ssl.pstatic.net/static/band/app.js"), true);
+  assert.equal(isAllowedRequestUrl("wss://ssl.pstatic.net/chat"), false);
   assert.equal(isAllowedRequestUrl("https://www.band.us.evil.example/"), false);
   assert.equal(isAllowedRequestUrl("https://evil.example/piwik.js"), false);
   assert.equal(isAllowedRequestUrl("http://www.band.us/insecure"), false);
@@ -223,6 +227,10 @@ test("chat URLs are built from the channel id and are URL-encoded", () => {
   assert.equal(
     buildChatUrl(BAND_CHAT_URL_TEMPLATE, "C-abc123"),
     "https://www.band.us/band/C-abc123/chat"
+  );
+  assert.equal(
+    buildChatUrl(BAND_CHAT_URL_TEMPLATE, "C-xgRF", "102450842"),
+    "https://www.band.us/band/102450842/chat/C-xgRF"
   );
   assert.equal(
     buildChatUrl("https://www.band.us/band/{channelId}", "C-a/b"),
@@ -623,4 +631,37 @@ test("!status names the active transport and ignores unsafe values (SPECS S14)",
     getTransportName: () => "<script>alert(1)</script>",
   });
   assert.equal(unsafe.formatStatusText().includes("Transport:"), false);
+});
+
+test("resolveBrowserUrl resolves container hostnames to IPs for Chromium Host checks", async () => {
+  assert.equal(
+    await resolveBrowserUrl("http://browser:9222", async () => ({ address: "172.18.0.2" })),
+    "http://172.18.0.2:9222"
+  );
+  assert.equal(
+    await resolveBrowserUrl("http://browser:9222", async () => ({ address: "::1" })),
+    "http://[::1]:9222"
+  );
+  let called = false;
+  assert.equal(
+    await resolveBrowserUrl("http://localhost:9222", async () => {
+      called = true;
+      return { address: "127.0.0.1" };
+    }),
+    "http://localhost:9222"
+  );
+  assert.equal(
+    await resolveBrowserUrl("http://127.0.0.1:9222", async () => {
+      called = true;
+      return { address: "127.0.0.1" };
+    }),
+    "http://127.0.0.1:9222"
+  );
+  assert.equal(called, false);
+  assert.equal(
+    await resolveBrowserUrl("http://browser:9222", async () => {
+      throw new Error("ENOTFOUND");
+    }),
+    "http://browser:9222"
+  );
 });
