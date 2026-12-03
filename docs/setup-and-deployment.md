@@ -70,7 +70,20 @@ Press `Ctrl+C` (or `just down`) to stop.
 
 In `puppeteer` mode the bot signs in with the bot account's BAND cookies and `localStorage`. They are captured once, encrypted, and stored in `bot.band_session`; the browser transport re-saves them every 15 minutes.
 
-### Import a captured session
+### Capture it (one time, on your PC)
+
+The local helper `dev-secrets/fetch-secrets.js` opens Brave with the bot account's profile, waits for the BAND login handshake, saves `AUTH_TOKEN` and `BOT_USER_NO` into `bot/.env`, and writes the `*.band.us` cookies plus `localStorage` to `dev-secrets/band-session.json`. It never prints a cookie or token.
+
+```powershell
+npm --prefix dev-secrets install puppeteer-core@25.17.0
+Copy-Item dev-secrets\config.example.json dev-secrets\config.json
+# Fill in bravePath / userDataDir / profile from brave://version, then close all Brave windows.
+node dev-secrets\fetch-secrets.js
+```
+
+The script prints the number of cookies and storage items it saved, and the import command to run next.
+
+### Import it into Postgres
 
 ```powershell
 $env:SESSION_ENCRYPTION_KEY = "<the same key as bot/.env>"
@@ -78,7 +91,7 @@ $env:DATABASE_URL = "postgres://nations_bot:...@127.0.0.1:5432/nations"
 node bot\scripts\save-session.js dev-secrets\band-session.json
 ```
 
-The JSON file must look like this (values are yours; cookie values are never printed by the script):
+The file is ordinary JSON, so you can also build it by hand. It must look like this (values are yours; cookie values are never printed):
 
 ```json
 {
@@ -94,9 +107,7 @@ The JSON file must look like this (values are yours; cookie values are never pri
 }
 ```
 
-Only `band.us` / `*.band.us` cookies and origins survive validation; anything else is dropped. The file must be under `512 KB`.
-
-> The automated capture helper for this file (drifting `puppeteer-core` profile export from a real browser, task T-P1-09) is not written yet. Until it lands, produce the JSON from the bot account's own browser profile.
+Only `band.us` / `*.band.us` cookies and origins survive validation; anything else is dropped. The file must be under `512 KB` and stays git-ignored inside `dev-secrets/`.
 
 ### What the browser transport does with it
 
