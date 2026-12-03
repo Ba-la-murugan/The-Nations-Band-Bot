@@ -116,8 +116,8 @@ Only `band.us` / `*.band.us` cookies and origins survive validation; anything el
 ### What the browser transport does with it
 
 - Restores the cookies and `localStorage` into a **new isolated `BrowserContext`** (never the shared default context).
-- Opens one tab per bot and listens to every configured chat through the CDP `Network.webSocketFrameReceived` event.
-- Blocks every request that is not `https://*.band.us`, plus fonts, media, and incoming chat images.
+- Discovers each configured chat's Band ID from BAND's own API responses, opens one chat tab (`/band/<bandId>/chat/<channelId>`), and listens through the CDP `Network.webSocketFrameReceived` event.
+- Allows only `https://*.band.us`, `wss://*.band.us`, and `https://ssl.pstatic.net` (BAND's static JS/CSS CDN), and blocks trackers, fonts, media, and incoming chat images.
 - Reloads the chat tab every 6 hours and re-saves the session every 15 minutes.
 - Exits the process (`exit(1)`) when the shared Chromium container disconnects, so Dokploy restarts the bot.
 

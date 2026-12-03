@@ -50,7 +50,7 @@ flowchart LR
     Store --> Session["bot.band_session\n(encrypted cookies)"]
     Weight --> Sheets["Google Sheets CSV/TSV\n(WEIGHT_LIST_URL)"]
     Health --> HC["Healthchecks.io\n(one ping every 10 min)"]
-    Operator["Owner PC\n(just db-setup / just dev)"] --> Docker["Docker Compose\nbot + browser + db"]
+    Operator["Owner PC\n(just db-setup / just up)"] --> Docker["Docker Compose\nbot + browser + db"]
     GH["GitHub Actions\n(tests, GHCR image)"] --> Dokploy["Dokploy on the VPS"]
 ```
 
