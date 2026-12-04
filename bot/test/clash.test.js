@@ -111,6 +111,8 @@ test("clash client fetches clan and CWL group with fixed proxy URL, Bearer key, 
     "https://cocproxy.royaleapi.dev/v1/clans/%232PYLQGRJ/currentwar/leaguegroup"
   );
   assert.equal(calls[0].options.headers.Authorization, "Bearer secret-coc-key-123");
+  assert.equal(calls[0].options.redirect, "error");
+  assert.equal(calls[1].options.redirect, "error");
 });
 
 test("clash client treats 404 (and notInWar) for CWL group and 404 for clan as null", async () => {

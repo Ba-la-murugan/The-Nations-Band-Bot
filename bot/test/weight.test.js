@@ -490,3 +490,21 @@ test("!checkweight skips Google Sheet download when configured store has no CWL 
   assert.equal(reply, "No CWL clans are listed yet.");
   assert.equal(fetchCalls, 0);
 });
+
+test("!checkweight blocks hostnames whose DNS resolves to private/internal IPs (SSRF)", async () => {
+  for (const privateIp of ["127.0.0.1", "169.254.169.254", "172.18.0.2", "::1"]) {
+    let fetched = false;
+    const checker = createWeightChecker({
+      weightListUrl: "https://sheets.example.com/export?format=csv",
+      logger: createFakeLogger(),
+      dnsLookup: async () => [{ address: privateIp }],
+      fetch: async () => {
+        fetched = true;
+        throw new Error("must not fetch private DNS resolution");
+      },
+    });
+    const reply = await checker.handleCheckWeight({ userNo: 1001 });
+    assert.equal(reply, "The war weight list cannot be read right now.");
+    assert.equal(fetched, false, `must block DNS resolving to ${privateIp}`);
+  }
+});

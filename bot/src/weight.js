@@ -1,10 +1,12 @@
 // Downloads the war weight sheet (CSV/TSV) and checks Master 1 counted members (SPECS S11, FR-18, SECURITY T13).
 
+const dns = require("node:dns");
+const net = require("node:net");
 const { normalizeTag } = require("./clash");
 const { StoreUnavailableError } = require("./store");
 const { getCountedMembers, sanitizeClanDisplayName } = require("./cwl/rules");
 const { readMaster1ThSetting } = require("./cwl/watcher");
-const { validatePublicHttpsUrl } = require("./config");
+const { validatePublicHttpsUrl, isDisallowedPublicHostname } = require("./config");
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const MAX_SHEET_BYTES = 2 * 1024 * 1024;
@@ -179,6 +181,12 @@ function createWeightChecker(deps = {}) {
   const getCachedClan = deps.getCachedClan || (() => null);
   const logger = deps.logger || require("./logger");
   const fetchFn = deps.fetch || globalThis.fetch;
+  const dnsLookup =
+    typeof deps.dnsLookup === "function"
+      ? deps.dnsLookup
+      : deps.fetch
+        ? null
+        : (host) => dns.promises.lookup(host, { all: true });
   const timeoutMs =
     typeof deps.timeoutMs === "number" && deps.timeoutMs > 0
       ? deps.timeoutMs
@@ -190,15 +198,42 @@ function createWeightChecker(deps = {}) {
   const getMaster1Th =
     deps.getMaster1Th || (() => readMaster1ThSetting(store));
 
-  function assertSafeRedirectUrl(rawUrl) {
+  async function assertSafeRedirectUrl(rawUrl) {
+    let checked;
     try {
-      const checked = validatePublicHttpsUrl(rawUrl, "WEIGHT_LIST_URL");
+      checked = validatePublicHttpsUrl(rawUrl, "WEIGHT_LIST_URL");
       if (!checked) throw new Error("empty_url");
-      return checked;
     } catch {
       logger.warn("War weight list download failed (non-HTTPS or unsafe redirect).");
       throw new Error("insecure_redirect");
     }
+
+    if (dnsLookup) {
+      const host = new URL(checked).hostname.replace(/^\[|\]$/g, "");
+      if (net.isIP(host) === 0) {
+        let records;
+        try {
+          records = await dnsLookup(host);
+        } catch {
+          logger.warn("War weight list download failed (DNS lookup failed).");
+          throw new Error("insecure_redirect");
+        }
+        const list = Array.isArray(records) ? records : records ? [records] : [];
+        if (list.length === 0) {
+          logger.warn("War weight list download failed (DNS returned no addresses).");
+          throw new Error("insecure_redirect");
+        }
+        for (const rec of list) {
+          const addr = typeof rec === "string" ? rec : rec && rec.address;
+          if (!addr || isDisallowedPublicHostname(addr)) {
+            logger.warn("War weight list download failed (hostname resolved to non-public address).");
+            throw new Error("insecure_redirect");
+          }
+        }
+      }
+    }
+
+    return checked;
   }
 
   async function downloadSheetTags() {
@@ -210,7 +245,7 @@ function createWeightChecker(deps = {}) {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      let currentUrl = assertSafeRedirectUrl(weightListUrl);
+      let currentUrl = await assertSafeRedirectUrl(weightListUrl);
       let res = null;
 
       for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
@@ -243,7 +278,7 @@ function createWeightChecker(deps = {}) {
             logger.warn("War weight list download failed (non-HTTPS or unsafe redirect).");
             throw new Error("insecure_redirect");
           }
-          currentUrl = assertSafeRedirectUrl(resolvedLocation);
+          currentUrl = await assertSafeRedirectUrl(resolvedLocation);
           continue;
         }
         break;

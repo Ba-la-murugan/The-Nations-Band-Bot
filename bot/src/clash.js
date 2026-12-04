@@ -166,6 +166,7 @@ function createClashClient(deps = {}) {
     try {
       response = await fetchFn(url, {
         method: "GET",
+        redirect: "error",
         headers: {
           Authorization: `Bearer ${apiToken}`,
           Accept: "application/json",

@@ -428,18 +428,36 @@ function loadConfig(options = {}) {
 }
 
 function getSecretValues(config) {
-  return [
+  const values = [
     config.AUTH_TOKEN,
     config.COC_API_TOKEN,
     config.DATABASE_URL,
     config.WEIGHT_LIST_URL,
     config.SESSION_ENCRYPTION_KEY,
     config.HEARTBEAT_URL,
-  ].filter(Boolean);
+  ];
+  if (typeof config.DATABASE_URL === "string" && config.DATABASE_URL.length > 0) {
+    try {
+      const parsed = new URL(config.DATABASE_URL);
+      if (parsed.password) {
+        values.push(parsed.password);
+        try {
+          const decoded = decodeURIComponent(parsed.password);
+          if (decoded && decoded !== parsed.password) values.push(decoded);
+        } catch {
+          // Ignore malformed percent-encoding.
+        }
+      }
+    } catch {
+      // Ignore unparseable URL.
+    }
+  }
+  return values.filter(Boolean);
 }
 
 module.exports = {
   FIXED,
+  isDisallowedPublicHostname,
   validatePublicHttpsUrl,
   validateInternalHttpUrl,
   parseTransportName,
