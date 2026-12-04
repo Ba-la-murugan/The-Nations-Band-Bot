@@ -554,7 +554,15 @@ function createStore(deps = {}) {
     const rows = await query("SELECT name, value FROM bot.settings", []);
     const result = {};
     for (const row of rows) {
-      result[String(row.name)] = String(row.value);
+      const key = String(row.name);
+      if (
+        SAFE_NAME_RE.test(key) &&
+        key !== "__proto__" &&
+        key !== "constructor" &&
+        key !== "prototype"
+      ) {
+        result[key] = String(row.value);
+      }
     }
     return result;
   }

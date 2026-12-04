@@ -112,3 +112,23 @@ test("logger redacts escaped JSON tokens, lowercase percent-encoded secrets, and
     }
   }
 });
+
+test("logger redacts Postgres credentials and Cookie headers, and getSecretValues extracts DB password", () => {
+  const { getSecretValues } = require("../src/config");
+  const out = makeCaptureStream();
+  const err = makeCaptureStream();
+  const secrets = getSecretValues({
+    DATABASE_URL: "postgres://nations_bot:s3cr3t%21pass@db:5432/nations",
+  });
+  const logger = createLogger({ secrets, stdout: out.stream, stderr: err.stream });
+
+  logger.warn("connect failed for postgres://other_user:inlinepass99@db:5432/nations");
+  logger.warn("password was s3cr3t!pass");
+  logger.warn("header Cookie: band_session=abc123; Set-Cookie: sid=xyz789");
+
+  const errText = err.lines.join("");
+  assert.equal(errText.includes("inlinepass99"), false);
+  assert.equal(errText.includes("s3cr3t!pass"), false);
+  assert.equal(errText.includes("abc123"), false);
+  assert.equal(errText.includes("xyz789"), false);
+});

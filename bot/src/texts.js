@@ -195,7 +195,9 @@ function createTexts(commandsData, deps = {}) {
   }
 
   function getUnknownCommandReply(cmd) {
-    return getTemplate("unknownCommand").replaceAll("{cmd}", cmd);
+    const clean = String(cmd || "").replace(/[\r\n\u0000-\u001f\u007f]/g, "").trim();
+    const bounded = clean.length > 32 ? `${clean.slice(0, 32)}...` : clean;
+    return getTemplate("unknownCommand").replaceAll("{cmd}", bounded);
   }
 
   function getUnavailableCommandReply() {

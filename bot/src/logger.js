@@ -14,6 +14,8 @@ const REMAINING_CONTROL_RE = /[\u0000-\u001f\u007f]/g;
 const BEARER_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 const SID_JSON_RE = /(\\?"sid\\?"\s*:\s*\\?")[^"\\]+(\\?")/gi;
 const AUTH_TKN_JSON_RE = /(\\?"authTokenValue\\?"\s*:\s*\\?")[^"\\]+(\\?")/gi;
+const PG_CREDS_RE = /(postgres(?:ql)?:\/\/[^:\s/@]+:)[^@\s/]+(@)/gi;
+const COOKIE_HDR_RE = /\b((?:Set-)?Cookie\s*:\s*)[^\r\n;]+/gi;
 
 function normalizeLevel(level) {
   if (typeof level !== "string") return "INFO";
@@ -90,7 +92,9 @@ function createLogger(options = {}) {
     clean = clean
       .replace(BEARER_RE, "$1 [REDACTED]")
       .replace(SID_JSON_RE, "$1[REDACTED]$2")
-      .replace(AUTH_TKN_JSON_RE, "$1[REDACTED]$2");
+      .replace(AUTH_TKN_JSON_RE, "$1[REDACTED]$2")
+      .replace(PG_CREDS_RE, "$1[REDACTED]$2")
+      .replace(COOKIE_HDR_RE, "$1[REDACTED]");
 
     return clean;
   }

@@ -291,3 +291,11 @@ test("createRouter enforces consumeCooldown before running handlers and marks co
   assert.equal(third, true);
   assert.equal(handlerCalls, 2);
 });
+
+test("unknown command reply truncates oversized commands and strips control chars", async () => {
+  const { sendChat } = makeHarness();
+  const huge = `!${"a".repeat(2000)}`;
+  const out = await sendChat(huge, 2002);
+  assert.ok(out.reply.length < 200, "reply must stay bounded against amplification");
+  assert.ok(out.reply.includes(`!${"a".repeat(31)}...`));
+});
