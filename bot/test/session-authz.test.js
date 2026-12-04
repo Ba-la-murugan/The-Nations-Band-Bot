@@ -42,7 +42,9 @@ dbTest("the website role cannot read or write bot.band_session (negative authz)"
   const roleName = "nations_session_authz_test";
   const password = "authz-session-password";
 
+  const lockPool = new Pool({ connectionString: TEST_DATABASE_URL, max: 1 });
   try {
+    await lockPool.query("SELECT pg_advisory_lock(7357001)");
     await store.initSchema();
     const admin = await store.query("SELECT current_user AS name");
     try {
@@ -82,6 +84,8 @@ dbTest("the website role cannot read or write bot.band_session (negative authz)"
       await store.query(`DROP ROLE IF EXISTS ${roleName}`);
     }
   } finally {
+    await lockPool.query("SELECT pg_advisory_unlock(7357001)").catch(() => {});
+    await lockPool.end();
     await store.close();
   }
 });

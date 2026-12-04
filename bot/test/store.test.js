@@ -51,15 +51,23 @@ function makeStore(overrides = {}) {
 }
 
 let store = null;
+let dbLockPool = null;
 
 test.before(async () => {
   if (!hasDb) return;
+  dbLockPool = new Pool({ connectionString: TEST_DATABASE_URL, max: 1 });
+  await dbLockPool.query("SELECT pg_advisory_lock(7357001)");
   store = makeStore();
   await store.initSchema();
 });
 
 test.after(async () => {
   if (store) await store.close();
+  if (dbLockPool) {
+    await dbLockPool.query("SELECT pg_advisory_unlock(7357001)").catch(() => {});
+    await dbLockPool.end();
+    dbLockPool = null;
+  }
 });
 
 test.beforeEach(async () => {
