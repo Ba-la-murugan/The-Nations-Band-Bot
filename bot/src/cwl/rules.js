@@ -3,7 +3,9 @@
 
 const DEFAULT_MASTER1_TH = 18;
 const DEFAULT_FALLBACK_SPOTS = 30;
+const DEFAULT_UNRANKED_SPOTS = 15;
 const MASTER_LEAGUE_1 = "Master League I";
+const UNRANKED_LEAGUE = "Unranked";
 const CWL_MONTH_OFFSET_DAYS = 5;
 const PRUNE_RETENTION_DAYS = 60;
 const CONTROL_CHARS_RE = /[\r\n\u0000-\u001f\u007f]/g;
@@ -33,6 +35,9 @@ function getLeagueSpots(warLeague, leagueSpots = {}) {
   ) {
     return leagueSpots[warLeague];
   }
+  if (!warLeague || warLeague === UNRANKED_LEAGUE) {
+    return DEFAULT_UNRANKED_SPOTS;
+  }
   if (leagueSpots && Object.prototype.hasOwnProperty.call(leagueSpots, "default")) {
     return leagueSpots.default;
   }
@@ -50,10 +55,14 @@ function formatLeagueLabel(warLeague) {
 function getCountedMembers(clanData, master1Th = DEFAULT_MASTER1_TH) {
   if (!clanData || !Array.isArray(clanData.members)) return [];
   const isMaster1 = clanData.warLeague === MASTER_LEAGUE_1;
+  const isUnranked = !clanData.warLeague || clanData.warLeague === UNRANKED_LEAGUE;
 
   return clanData.members.filter((member) => {
     if (!member || isLeadershipRole(member.role)) return false;
     if (isMaster1 && member.townHallLevel !== master1Th) return false;
+    if (isUnranked && (typeof member.townHallLevel !== "number" || member.townHallLevel < master1Th)) {
+      return false;
+    }
     return true;
   });
 }

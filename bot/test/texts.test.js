@@ -148,8 +148,8 @@ test("!settext saves multiline text, persists across app restart, and resets wit
   await first.app.start();
   assert.equal(store.initCalls, 1);
 
-  const saveResult = await first.sendChat("!settext guide Line one\r\nLine two\nLine three", 1001);
-  assert.equal(saveResult.reply, "Saved: guide");
+  const saveResult = await first.app.texts.handleSetText({ argsText: "guide Line one\r\nLine two\nLine three", userNo: 1001 });
+  assert.equal(saveResult, "Saved: guide");
 
   const immediateRead = await first.sendChat("!guide", 2002);
   assert.equal(immediateRead.reply, "Line one\nLine two\nLine three");
@@ -170,8 +170,8 @@ test("!settext saves multiline text, persists across app restart, and resets wit
   const afterRestartRead = await second.sendChat("!guide", 2002);
   assert.equal(afterRestartRead.reply, "Line one\nLine two\nLine three");
 
-  const resetResult = await second.sendChat("!settext GUIDE default", 1001);
-  assert.equal(resetResult.reply, "Back to the starting text: guide");
+  const resetResult = await second.app.texts.handleSetText({ argsText: "GUIDE default", userNo: 1001 });
+  assert.equal(resetResult, "Back to the starting text: guide");
 
   const afterResetRead = await second.sendChat("!guide", 2002);
   assert.equal(afterResetRead.reply, startingGuide);
@@ -238,7 +238,7 @@ test("non-admin cannot run !settext and store remains untouched (negative authz)
   await harness.app.start();
 
   const reply = await harness.sendChat("!settext guide Hacked text", 2002);
-  assert.equal(reply.reply, "Unavailable command. Use !help for list of commands.");
+  assert.ok(reply.reply.startsWith("Unknown command: !settext"));
   assert.equal(store.texts.size, 0);
   assert.equal(store.changes.length, 0);
 
@@ -293,8 +293,8 @@ test("!setlink adds TH19 first in !links, persists across restart, and resets de
 
   await first.app.start();
 
-  const save19 = await first.sendChat(`!setlink TH19 ${th19Link}`, 1001);
-  assert.equal(save19.reply, "Saved the TH19 link.");
+  const save19 = await first.app.texts.handleSetLink({ argsText: `TH19 ${th19Link}`, userNo: 1001 });
+  assert.equal(save19, "Saved the TH19 link.");
   assert.equal(store.texts.get("th19"), th19Link);
 
   const single19 = await first.sendChat("!th19", 2002);
@@ -307,8 +307,8 @@ test("!setlink adds TH19 first in !links, persists across restart, and resets de
   assert.ok(allLinks.reply.indexOf("TH19") < allLinks.reply.indexOf("TH18"));
   assert.ok(allLinks.reply.includes(th19Link));
 
-  const save15 = await first.sendChat(`!setlink th15 ${th15Custom}`, 1001);
-  assert.equal(save15.reply, "Saved the TH15 link.");
+  const save15 = await first.app.texts.handleSetLink({ argsText: `th15 ${th15Custom}`, userNo: 1001 });
+  assert.equal(save15, "Saved the TH15 link.");
 
   await first.app.stop();
 
@@ -322,14 +322,14 @@ test("!setlink adds TH19 first in !links, persists across restart, and resets de
   assert.ok(th15AfterRestart.reply.includes(th15Custom));
 
   // Reset TH15 (exists in commands.json) -> restores starting link.
-  const reset15 = await second.sendChat("!setlink th15 default", 1001);
-  assert.equal(reset15.reply, "Back to the starting TH15 link.");
+  const reset15 = await second.app.texts.handleSetLink({ argsText: "th15 default", userNo: 1001 });
+  assert.equal(reset15, "Back to the starting TH15 link.");
   assert.ok((await second.sendChat("!th15", 2002)).reply.includes(startingTh15));
   assert.equal(store.texts.has("th15"), false);
 
   // Reset TH19 (not in commands.json) -> removes link completely.
-  const reset19 = await second.sendChat("!setlink th19 default", 1001);
-  assert.equal(reset19.reply, "Removed the saved TH19 link.");
+  const reset19 = await second.app.texts.handleSetLink({ argsText: "th19 default", userNo: 1001 });
+  assert.equal(reset19, "Removed the saved TH19 link.");
   assert.equal(store.texts.has("th19"), false);
 
   const linksAfterReset = await second.sendChat("!links", 2002);
@@ -404,7 +404,7 @@ test("non-admin cannot run !setlink and store remains untouched (negative authz)
     "!setlink th19 https://link.clashofclans.com/en?action=OpenLayout&id=HACKED",
     2002
   );
-  assert.equal(reply.reply, "Unavailable command. Use !help for list of commands.");
+  assert.ok(reply.reply.startsWith("Unknown command: !setlink"));
   assert.equal(store.texts.size, 0);
   assert.equal(store.changes.length, 0);
 

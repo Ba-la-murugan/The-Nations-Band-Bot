@@ -19,11 +19,7 @@ const COMMAND_SPECS = [
   { name: "status", aliases: [], access: "admin", description: "Show bot health and connections" },
   { name: "addclan", aliases: [], access: "admin", description: "Add CWL clans to the list" },
   { name: "removeclan", aliases: [], access: "admin", description: "Remove CWL clans from the list" },
-  { name: "cwlstarted", aliases: [], access: "admin", description: "Mark clan(s) as CWL started" },
-  { name: "cwlnotstarted", aliases: [], access: "admin", description: "Mark clan(s) as CWL not started" },
-  { name: "cwlth", aliases: [], access: "admin", description: "Set Master 1 Town Hall level" },
-  { name: "settext", aliases: [], access: "admin", description: "Update a bot text" },
-  { name: "setlink", aliases: [], access: "admin", description: "Add or update a base link" },
+  { name: "cwlth", aliases: [], access: "admin", description: "Set Master 1 & Unranked min Town Hall level" },
   { name: "newcmd", aliases: [], access: "admin", description: "Create a new custom command (with preview)" },
   { name: "editcmd", aliases: [], access: "admin", description: "Edit an existing command interactively" },
   { name: "set", aliases: [], access: "admin", description: "Set target value during !editcmd" },
@@ -102,7 +98,7 @@ function createRouter({
     return handlers[name] || (async () => `${name} is not set up yet.`);
   }
 
-  async function resolveReply(parsed, message) {
+  async function resolveReply(parsed, message, startedAtMs) {
     const spec = ALIAS_MAP.get(parsed.canonical);
     if (!spec) {
       const customReply =
@@ -124,8 +120,10 @@ function createRouter({
     }
 
     switch (spec.name) {
-      case "ping":
-        return { commandKey: "ping", reply: "Pong! Bot is alive 🟢" };
+      case "ping": {
+        const elapsedMs = Math.max(0, Date.now() - startedAtMs);
+        return { commandKey: "ping", reply: `Pong! Bot is alive 🟢 (${elapsedMs}ms)` };
+      }
       case "help":
       case "cwl":
       case "clans":
@@ -183,7 +181,8 @@ function createRouter({
       return false;
     }
 
-    const { reply } = await resolveReply(parsed, message);
+    const startedAtMs = Date.now();
+    const { reply } = await resolveReply(parsed, message, startedAtMs);
     if (typeof reply === "string" && reply.length > 0) {
       sendFn(message.channelId, reply, {
         userNo: message.userNo,

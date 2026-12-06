@@ -105,6 +105,22 @@ test("calculateSpots excludes Co-Leader, counts lower THs in Master 2/3, caps fi
   assert.equal(getCountedMembers(th19Clan, 19).length, 2);
   const th19Spots = calculateSpots(th19Clan, DEFAULT_LEAGUE_SPOTS, 19);
   assert.equal(th19Spots.filled, 2);
+
+  // Unranked clans have 15 max spots, exclude leaders/co-leaders and TH < cwlth
+  const unrankedClan = {
+    warLeague: "Unranked",
+    members: makeMembers([
+      ["leader", 19],
+      ["coLeader", 18],
+      ["member", 18],
+      ["member", 19],
+      ["member", 17],
+    ]),
+  };
+  const unrankedSpots = calculateSpots(unrankedClan, DEFAULT_LEAGUE_SPOTS, 18);
+  assert.equal(unrankedSpots.spots, 15);
+  assert.equal(unrankedSpots.filled, 2);
+  assert.equal(unrankedSpots.open, 13);
   assert.equal(th19Spots.open, 13);
 });
 

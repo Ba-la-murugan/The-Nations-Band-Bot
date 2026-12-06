@@ -405,8 +405,8 @@ test("!cwlstarted and !cwlnotstarted validate targets, update state immediately,
     { type: "chat", channelId: "C-test1", userNo: 2002, text: "!cwlnotstarted 1", msgTid: "ms2" },
     (_c, text) => nonAdminReplies.push(text)
   );
-  assert.equal(nonAdminReplies[0], "Unavailable command. Use !help for list of commands.");
-  assert.equal(nonAdminReplies[1], "Unavailable command. Use !help for list of commands.");
+  assert.ok(nonAdminReplies[0].startsWith("Unknown command: !cwlstarted"));
+  assert.ok(nonAdminReplies[1].startsWith("Unknown command: !cwlnotstarted"));
   assert.equal(store.clanStates.get("#2PYLQGRJ").adminMark, "not_started");
   assert.equal(store.clanStates.get("#2UVCJ890").adminMark, "not_started");
 });

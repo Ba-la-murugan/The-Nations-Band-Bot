@@ -99,7 +99,7 @@ test("public commands reply correctly and !help lists all public commands and no
   });
 
   await sendChat("!ping");
-  assert.equal(sent.at(-1).reply, "Pong! Bot is alive 🟢");
+  assert.match(sent.at(-1).reply, /^Pong! Bot is alive 🟢 \(\d+ms\)$/);
 
   await sendChat(";HELP");
   const helpReply = sent.at(-1).reply;

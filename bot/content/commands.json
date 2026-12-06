@@ -16,6 +16,7 @@
     "Master League I": 15,
     "Master League II": 30,
     "Master League III": 30,
+    "Unranked": 15,
     "default": 30
   },
   "responses": {
