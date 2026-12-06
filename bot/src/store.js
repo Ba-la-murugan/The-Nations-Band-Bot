@@ -512,11 +512,12 @@ function createStore(deps = {}) {
     await batch([
       {
         sql: [
-          "INSERT INTO bot.texts (name, value, updated_by, updated_at)",
-          "VALUES ($1, $2, $3, $4)",
+          "INSERT INTO bot.texts (name, value, updated_by, updated_by_actor, updated_at)",
+          "VALUES ($1, $2, $3, NULL, $4)",
           "ON CONFLICT (name) DO UPDATE SET",
           "  value = EXCLUDED.value,",
           "  updated_by = EXCLUDED.updated_by,",
+          "  updated_by_actor = NULL,",
           "  updated_at = EXCLUDED.updated_at",
         ].join(" "),
         params: [name, value, adminUserNo, toDbTime(ts)],
@@ -593,6 +594,126 @@ function createStore(deps = {}) {
         params: [toDbTime(ts), adminUserNo, changeKind, name],
       },
     ]);
+  }
+
+  async function setSystemSetting(name, value, nowMs = nowFn()) {
+    assertSafeName(name, "setting name");
+    const ts = assertTimestamp(nowMs);
+    if (typeof value !== "string" || value.length === 0 || value.length > 128 || CONTROL_CHARS_RE.test(value)) {
+      throw new TypeError("Setting value must be a non-empty string without control characters.");
+    }
+    await query(
+      [
+        "INSERT INTO bot.settings (name, value, updated_by, updated_at)",
+        "VALUES ($1, $2, 0, $3)",
+        "ON CONFLICT (name) DO UPDATE SET",
+        "  value = EXCLUDED.value,",
+        "  updated_by = EXCLUDED.updated_by,",
+        "  updated_at = EXCLUDED.updated_at",
+      ].join(" "),
+      [name, value, toDbTime(ts)]
+    );
+  }
+
+  // ============================================================
+  // WEBSITE CONTRACT (B1-B5: board, text_defaults, command_names, commands)
+  // ============================================================
+  async function replaceBoard(entries = [], checkedAtMs = nowFn()) {
+    if (!Array.isArray(entries)) {
+      throw new TypeError("Board entries must be an array.");
+    }
+    const ts = assertTimestamp(checkedAtMs, "checkedAtMs");
+    const dbTime = toDbTime(ts);
+    const statements = [{ sql: "DELETE FROM bot.board", params: [] }];
+
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      if (!entry || typeof entry !== "object") continue;
+      assertClanTag(entry.tag);
+      assertCwlMonth(entry.cwlMonth);
+      const name = sanitizeClanName(entry.name) || entry.tag;
+      const league = sanitizeClanName(entry.league) || "Unranked";
+      const state = sanitizeClanName(entry.state) || "Unknown";
+      const filled = Math.max(0, Math.trunc(Number(entry.filled) || 0));
+      const spots = Math.max(0, Math.trunc(Number(entry.spots) || 0));
+      const sortOrder = Number.isInteger(entry.sortOrder) ? entry.sortOrder : i;
+      statements.push({
+        sql: [
+          "INSERT INTO bot.board (tag, name, league, filled, spots, state, cwl_month, sort_order, checked_at)",
+          "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        ].join(" "),
+        params: [entry.tag, name, league, filled, spots, state, entry.cwlMonth, sortOrder, dbTime],
+      });
+    }
+
+    statements.push({
+      sql: [
+        "INSERT INTO bot.settings (name, value, updated_by, updated_at)",
+        "VALUES ('board_checked_at', $1, 0, $2)",
+        "ON CONFLICT (name) DO UPDATE SET",
+        "  value = EXCLUDED.value,",
+        "  updated_by = EXCLUDED.updated_by,",
+        "  updated_at = EXCLUDED.updated_at",
+      ].join(" "),
+      params: [dbTime.toISOString(), dbTime],
+    });
+
+    await batch(statements);
+  }
+
+  async function syncTextDefaults(entries = [], nowMs = nowFn()) {
+    if (!Array.isArray(entries)) {
+      throw new TypeError("Text default entries must be an array.");
+    }
+    const ts = assertTimestamp(nowMs);
+    const dbTime = toDbTime(ts);
+    const statements = [{ sql: "DELETE FROM bot.text_defaults", params: [] }];
+    for (const entry of entries) {
+      if (!entry || typeof entry.name !== "string" || typeof entry.value !== "string") continue;
+      assertSafeName(entry.name, "text default name");
+      statements.push({
+        sql: "INSERT INTO bot.text_defaults (name, value, synced_at) VALUES ($1, $2, $3)",
+        params: [entry.name, entry.value, dbTime],
+      });
+    }
+    await batch(statements);
+  }
+
+  async function syncCommandNames(specs = [], nowMs = nowFn()) {
+    if (!Array.isArray(specs)) {
+      throw new TypeError("Command specs must be an array.");
+    }
+    const ts = assertTimestamp(nowMs);
+    const dbTime = toDbTime(ts);
+    const statements = [{ sql: "DELETE FROM bot.command_names", params: [] }];
+    for (const spec of specs) {
+      if (!spec || typeof spec.name !== "string") continue;
+      assertSafeName(spec.name, "command name");
+      const aliases = Array.isArray(spec.aliases) ? spec.aliases.join(",") : "";
+      const access = spec.access === "admin" ? "admin" : "public";
+      const description = typeof spec.description === "string" ? spec.description.slice(0, 200) : "";
+      statements.push({
+        sql: [
+          "INSERT INTO bot.command_names (name, aliases, access, description, synced_at)",
+          "VALUES ($1, $2, $3, $4, $5)",
+        ].join(" "),
+        params: [spec.name, aliases, access, description, dbTime],
+      });
+    }
+    await batch(statements);
+  }
+
+  async function listCommands() {
+    const rows = await query(
+      "SELECT name, value, updated_by, updated_at FROM bot.commands ORDER BY name ASC",
+      []
+    );
+    return rows.map((row) => ({
+      name: String(row.name),
+      value: String(row.value),
+      updatedBy: String(row.updated_by),
+      updatedAt: toMs(row.updated_at),
+    }));
   }
 
   // ============================================================
@@ -676,6 +797,11 @@ function createStore(deps = {}) {
     getSetting,
     getAllSettings,
     setSetting,
+    setSystemSetting,
+    replaceBoard,
+    syncTextDefaults,
+    syncCommandNames,
+    listCommands,
     getSession,
     saveSession,
     listRecentChanges,

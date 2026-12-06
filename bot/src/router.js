@@ -91,6 +91,11 @@ function createRouter({ botUserNo, permissions, texts, logger, handlers = {}, ha
   async function resolveReply(parsed, message) {
     const spec = ALIAS_MAP.get(parsed.canonical);
     if (!spec) {
+      const customReply =
+        typeof texts.getCustomCommand === "function" ? texts.getCustomCommand(parsed.word) : null;
+      if (typeof customReply === "string" && customReply.length > 0) {
+        return { commandKey: parsed.word, reply: customReply };
+      }
       return { commandKey: parsed.word, reply: texts.getUnknownCommandReply(parsed.rawCommand) };
     }
 

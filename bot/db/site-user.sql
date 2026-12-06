@@ -5,15 +5,14 @@
 --
 -- Deliberately NOT granted: bot.clans, bot.clan_state, bot.changes, bot.schema_migrations,
 -- bot.band_session, and no CREATE on schema "bot".
--- Post-v1 tables (board, text_defaults, command_names, commands) get their own grants
--- in the migration task that creates them.
 
 GRANT USAGE ON SCHEMA bot TO nations_site;
 
 -- Read what the website shows, write only the content it edits.
-GRANT SELECT ON bot.settings, bot.texts TO nations_site;
-GRANT INSERT, UPDATE, DELETE ON bot.texts TO nations_site;
+GRANT SELECT ON bot.settings, bot.texts, bot.board, bot.text_defaults, bot.command_names, bot.commands TO nations_site;
+GRANT INSERT, UPDATE, DELETE ON bot.texts, bot.commands TO nations_site;
 
 -- Keep the boundaries explicit even if rights were granted by hand earlier.
 REVOKE ALL ON bot.clans, bot.clan_state, bot.changes, bot.schema_migrations, bot.band_session FROM nations_site;
+REVOKE INSERT, UPDATE, DELETE ON bot.settings, bot.board, bot.text_defaults, bot.command_names FROM nations_site;
 REVOKE CREATE ON SCHEMA bot FROM nations_site;

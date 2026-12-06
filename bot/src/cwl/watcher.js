@@ -174,6 +174,13 @@ function createWatcher(deps = {}) {
       }
 
       if (listedClans.length === 0) {
+        if (typeof store.replaceBoard === "function") {
+          try {
+            await store.replaceBoard([], nowFn());
+          } catch (err) {
+            logger.warn("Failed to clear CWL board:", err && err.message ? err.message : String(err));
+          }
+        }
         return;
       }
 
@@ -247,7 +254,9 @@ function createWatcher(deps = {}) {
         }
       );
 
-      for (const entry of fetchedEntries) {
+      const boardEntries = [];
+      for (let i = 0; i < fetchedEntries.length; i += 1) {
+        const entry = fetchedEntries[i];
         const { listed, clanData, clanOk, cwlGroup, cwlOk } = entry;
         let { fetchedAt } = entry;
 
@@ -300,6 +309,30 @@ function createWatcher(deps = {}) {
             cwlMonth,
             currentState,
           });
+
+          const evaluatedState = evaluateClanState(clanData, spotsInfo, {
+            cwlGroup: cwlGroup || null,
+            cwlMonth,
+            clanState: currentState,
+          });
+          boardEntries.push({
+            tag: listed.tag,
+            name: sanitizeClanDisplayName(clanData.name || listed.name) || listed.tag,
+            league: spotsInfo.leagueLabel,
+            filled: spotsInfo.filled,
+            spots: spotsInfo.spots,
+            state: evaluatedState,
+            cwlMonth,
+            sortOrder: i,
+          });
+        }
+      }
+
+      if (typeof store.replaceBoard === "function") {
+        try {
+          await store.replaceBoard(boardEntries, nowFn());
+        } catch (err) {
+          logger.warn("Failed to persist CWL board:", err && err.message ? err.message : String(err));
         }
       }
     } finally {

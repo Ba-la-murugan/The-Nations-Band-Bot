@@ -12,6 +12,7 @@ const EDITABLE_TEXT_NAMES = Object.freeze(["help", "cwl", "clans", "guide", "bon
 const EDITABLE_TEXT_SET = new Set(EDITABLE_TEXT_NAMES);
 const NON_LINEBREAK_CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const CUSTOM_COMMAND_NAME_RE = /^[a-z0-9_]{1,32}$/;
 const STORE_UNAVAILABLE_REPLY = "Nothing was saved: database is not available right now.";
 
 function normalizeText(value) {
@@ -83,6 +84,18 @@ function isValidOverrideEntry(name, value) {
   return false;
 }
 
+function isValidCustomCommandEntry(name, value) {
+  if (typeof name !== "string" || typeof value !== "string") return false;
+  if (!CUSTOM_COMMAND_NAME_RE.test(name)) return false;
+  const normalized = value.replace(/\r\n/g, "\n");
+  return (
+    normalized.trim().length > 0 &&
+    normalized.length <= MAX_TEXT_LENGTH &&
+    !normalized.includes("\r") &&
+    !NON_LINEBREAK_CONTROL_RE.test(normalized)
+  );
+}
+
 function createTexts(commandsData, deps = {}) {
   const defaultResponses = commandsData.responses || {};
   const defaultBaseLinks = commandsData.baseLinks || {};
@@ -90,6 +103,7 @@ function createTexts(commandsData, deps = {}) {
   const logger = deps.logger || require("./logger");
   const nowFn = deps.now || Date.now;
   const overrides = new Map();
+  const customCommands = new Map();
 
   const SETTEXT_USAGE = [
     `Usage: !settext <name> <text|default>`,
@@ -112,7 +126,10 @@ function createTexts(commandsData, deps = {}) {
     return true;
   }
 
-  function loadSavedOverrides(savedEntries = []) {
+  function loadSavedOverrides(savedEntries = [], options = {}) {
+    if (options && options.replace === true) {
+      overrides.clear();
+    }
     let loaded = 0;
     if (!Array.isArray(savedEntries)) return loaded;
     for (const entry of savedEntries) {
@@ -123,6 +140,49 @@ function createTexts(commandsData, deps = {}) {
       }
     }
     return loaded;
+  }
+
+  function loadCustomCommands(entries = [], options = {}) {
+    if (options && options.replace === true) {
+      customCommands.clear();
+    }
+    let loaded = 0;
+    if (!Array.isArray(entries)) return loaded;
+    for (const entry of entries) {
+      if (entry && typeof entry.name === "string" && typeof entry.value === "string") {
+        if (isValidCustomCommandEntry(entry.name, entry.value)) {
+          customCommands.set(entry.name, entry.value.replace(/\r\n/g, "\n"));
+          loaded += 1;
+        } else {
+          logger.warn(
+            `Ignored invalid custom command '${String(entry.name).replace(CONTROL_CHARS_RE, "")}'.`
+          );
+        }
+      }
+    }
+    return loaded;
+  }
+
+  function getCustomCommand(name) {
+    if (typeof name !== "string") return null;
+    return customCommands.has(name) ? customCommands.get(name) : null;
+  }
+
+  function getDefaultEntries() {
+    const entries = [];
+    for (const name of EDITABLE_TEXT_NAMES) {
+      const value = normalizeText(defaultResponses[name]);
+      if (value.length > 0) {
+        entries.push({ name, value });
+      }
+    }
+    for (const [levelKey, link] of Object.entries(defaultBaseLinks)) {
+      const level = Number(levelKey);
+      if (Number.isSafeInteger(level) && typeof link === "string" && link.length > 0) {
+        entries.push({ name: `th${level}`, value: link });
+      }
+    }
+    return entries;
   }
 
   function getText(name) {
@@ -325,6 +385,9 @@ function createTexts(commandsData, deps = {}) {
     getTemplate,
     setOverride,
     loadSavedOverrides,
+    loadCustomCommands,
+    getCustomCommand,
+    getDefaultEntries,
     getAllLinksReply,
     getSingleLinkReply,
     getUnknownCommandReply,
@@ -338,4 +401,5 @@ module.exports = {
   createTexts,
   validateClashLink,
   isValidOverrideEntry,
+  isValidCustomCommandEntry,
 };

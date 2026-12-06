@@ -15,6 +15,8 @@ const { createClansHandler } = require("./cwl/clans");
 const { createWatcher } = require("./cwl/watcher");
 const { createWeightChecker } = require("./weight");
 
+const DEFAULT_CONTENT_REFRESH_INTERVAL_MS = 60 * 1000;
+
 function createApp(deps = {}) {
   const logger = deps.logger || defaultLogger;
   const nowFn = deps.now || Date.now;
@@ -125,20 +127,71 @@ function createApp(deps = {}) {
   connection.onChat((message) => router.handleMessage(message, connection.send));
 
   const server = (deps.createServer || http.createServer)(health.handleHttpRequest);
+  const contentRefreshIntervalMs =
+    typeof deps.contentRefreshIntervalMs === "number" && deps.contentRefreshIntervalMs > 0
+      ? deps.contentRefreshIntervalMs
+      : DEFAULT_CONTENT_REFRESH_INTERVAL_MS;
+  const setPeriodic = deps.setInterval || setInterval;
+  const clearPeriodic = deps.clearInterval || clearInterval;
+  let contentRefreshTimer = null;
   let stopped = false;
+
+  async function refreshContentFromStore() {
+    if (!store.isConfigured()) return { texts: 0, commands: 0 };
+    const savedTexts = await store.listTexts();
+    const loadedTexts = texts.loadSavedOverrides(savedTexts, { replace: true });
+    let loadedCommands = 0;
+    if (typeof store.listCommands === "function") {
+      const savedCommands = await store.listCommands();
+      loadedCommands = texts.loadCustomCommands(savedCommands, { replace: true });
+    }
+    return { texts: loadedTexts, commands: loadedCommands };
+  }
 
   async function syncStoreFromStartup() {
     if (!store.isConfigured()) return;
     try {
       await store.initSchema();
-      const savedTexts = await store.listTexts();
-      const loadedCount = texts.loadSavedOverrides(savedTexts);
-      logger.info(`Database ready (${loadedCount} saved text/link override(s) loaded).`);
+      if (typeof store.setSystemSetting === "function") {
+        await store.setSystemSetting("site_contract", "1");
+      }
+      if (typeof store.syncTextDefaults === "function") {
+        await store.syncTextDefaults(texts.getDefaultEntries());
+      }
+      if (typeof store.syncCommandNames === "function") {
+        await store.syncCommandNames(router.COMMAND_SPECS);
+      }
+      const counts = await refreshContentFromStore();
+      logger.info(
+        `Database ready (${counts.texts} saved text/link override(s), ${counts.commands} custom command(s) loaded).`
+      );
     } catch (err) {
       // A rejected migration must stop the bot and name the file (SPECS S13).
       if (err && err.name === "MigrationError") throw err;
       // An unreachable database must not stop the bot; commands fall back to commands.json (FR-23).
       logger.warn("Database unavailable at startup; continuing with commands.json defaults.");
+    }
+  }
+
+  function startContentRefresh() {
+    if (contentRefreshTimer || !store.isConfigured()) return;
+    contentRefreshTimer = setPeriodic(() => {
+      refreshContentFromStore().catch((err) => {
+        logger.warn(
+          "Periodic text/command refresh failed:",
+          err && err.message ? err.message : String(err)
+        );
+      });
+    }, contentRefreshIntervalMs);
+    if (contentRefreshTimer && typeof contentRefreshTimer.unref === "function") {
+      contentRefreshTimer.unref();
+    }
+  }
+
+  function stopContentRefresh() {
+    if (contentRefreshTimer) {
+      clearPeriodic(contentRefreshTimer);
+      contentRefreshTimer = null;
     }
   }
 
@@ -169,6 +222,7 @@ function createApp(deps = {}) {
             if (!stopped) {
               watcher.start();
               heartbeat.start();
+              startContentRefresh();
             }
             resolve({ port: boundPort });
           })
@@ -179,6 +233,7 @@ function createApp(deps = {}) {
 
   function stop() {
     stopped = true;
+    stopContentRefresh();
     watcher.stop();
     heartbeat.stop();
     connection.close();
