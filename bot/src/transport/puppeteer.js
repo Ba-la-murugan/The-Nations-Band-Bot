@@ -14,6 +14,8 @@ const BAND_CHAT_URL_TEMPLATE = "https://www.band.us/band/{channelId}/chat";
 const BAND_SCOPED_CHAT_URL_TEMPLATE = "https://www.band.us/band/{bandId}/chat/{channelId}";
 const LOGIN_URL_RE = /\/(sign-?in|login|auth)(\/|\?|$)/i;
 const BAND_ID_HREF_RE = /\/band\/(\d+)(?:\/|$|\?)/;
+const DISCOVERED_CHANNEL_ID_RE = /"(C-[A-Za-z0-9_-]{2,64})"/g;
+const SAFE_CHANNEL_ID_RE = /^C-[A-Za-z0-9_-]{2,64}$/;
 const ALLOWED_STATIC_ASSET_HOSTS = new Set(["ssl.pstatic.net"]);
 const BLOCKED_RESOURCE_TYPES = new Set(["font", "media"]);
 const MAX_COOLDOWN_ENTRIES = 500;
@@ -103,6 +105,8 @@ function createPuppeteerClient(deps = {}) {
 
   const channelStates = new Map();
   const channelBandIds = new Map();
+  const acceptAllChannels =
+    Array.isArray(CONFIG.CHANNEL_IDS) && CONFIG.CHANNEL_IDS.includes("*");
   const cooldowns = new Map();
   const channelSends = new Map();
   const sendQueue = [];
@@ -167,6 +171,7 @@ function createPuppeteerClient(deps = {}) {
     }
     closed = false;
     for (const channelId of CONFIG.CHANNEL_IDS) {
+      if (channelId === "*") continue;
       channelStates.set(channelId, createChannelState(channelId));
     }
     connectPromise = start().catch((err) => {
@@ -342,6 +347,7 @@ function createPuppeteerClient(deps = {}) {
     if (bandIds.length === 0) return;
 
     const allMapped = () => {
+      if (acceptAllChannels) return false;
       for (const cid of channelStates.keys()) {
         if (!channelBandIds.has(cid)) return false;
       }
@@ -360,9 +366,21 @@ function createPuppeteerClient(deps = {}) {
           const text = await res.text();
           if (text.length > 2 * 1024 * 1024) return;
           if (u.pathname.includes("chat_channels")) sawChatApi = true;
-          for (const cid of channelStates.keys()) {
-            if (!channelBandIds.has(cid) && text.includes(cid)) {
-              channelBandIds.set(cid, bandId);
+          if (acceptAllChannels) {
+            for (const match of text.matchAll(DISCOVERED_CHANNEL_ID_RE)) {
+              const cid = match[1];
+              if (!channelBandIds.has(cid)) {
+                channelBandIds.set(cid, bandId);
+                if (!channelStates.has(cid)) {
+                  channelStates.set(cid, createChannelState(cid));
+                }
+              }
+            }
+          } else {
+            for (const cid of channelStates.keys()) {
+              if (!channelBandIds.has(cid) && text.includes(cid)) {
+                channelBandIds.set(cid, bandId);
+              }
             }
           }
         } catch {
@@ -580,8 +598,14 @@ function createPuppeteerClient(deps = {}) {
     const decoded = protocol.decode(payload, logger);
     if (decoded.type !== "chat") return;
     if (!channelStates.has(decoded.channelId)) {
-      logger.debug("[CHAT] ignored a chat that is not in CHANNEL_IDS");
-      return;
+      if (acceptAllChannels && SAFE_CHANNEL_ID_RE.test(decoded.channelId)) {
+        const dynamicState = createChannelState(decoded.channelId);
+        dynamicState.status = "connected";
+        channelStates.set(decoded.channelId, dynamicState);
+      } else {
+        logger.debug("[CHAT] ignored a chat that is not in CHANNEL_IDS");
+        return;
+      }
     }
     // The bot account's own messages echo back; never answer ourselves.
     if (decoded.userNo === CONFIG.BOT_USER_NO) return;
@@ -720,7 +744,13 @@ function createPuppeteerClient(deps = {}) {
   async function typeReply(target, text) {
     const lines = String(text).split("\n");
     for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i].length > 0) await target.keyboard.type(lines[i]);
+      if (lines[i].length > 0) {
+        if (typeof target.keyboard.sendCharacter === "function") {
+          await target.keyboard.sendCharacter(lines[i]);
+        } else {
+          await target.keyboard.type(lines[i]);
+        }
+      }
       if (i < lines.length - 1) {
         await target.keyboard.down("Shift");
         await target.keyboard.press("Enter");

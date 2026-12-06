@@ -55,6 +55,9 @@ function parseChannelIds(raw) {
   if (!str) {
     throw new Error("Missing required setting: CHANNEL_IDS.");
   }
+  if (str === "*" || str.toUpperCase() === "ALL") {
+    return ["*"];
+  }
   const items = str.split(",").map((part) => part.trim());
   const seen = new Set();
   const result = [];
