@@ -716,6 +716,62 @@ function createStore(deps = {}) {
     }));
   }
 
+  async function upsertCommand(name, value, adminUserNo, nowMs = nowFn(), changeKind = "set_command") {
+    if (typeof name !== "string" || !/^[a-z0-9_]{1,32}$/.test(name)) {
+      throw new TypeError("Invalid command name.");
+    }
+    assertSafeName(changeKind, "changeKind");
+    assertPositiveAdmin(adminUserNo);
+    const ts = assertTimestamp(nowMs);
+    if (typeof value !== "string" || value.length === 0 || value.length > 2000) {
+      throw new TypeError("Command value must be 1 to 2000 characters.");
+    }
+    const nonLineBreakControl = /[\u0000-\u0009\u000b-\u001f\u007f]/;
+    if (nonLineBreakControl.test(value)) {
+      throw new TypeError("Command value must not contain control characters.");
+    }
+
+    await batch([
+      {
+        sql: [
+          "INSERT INTO bot.commands (name, value, updated_by, updated_at)",
+          "VALUES ($1, $2, $3, $4)",
+          "ON CONFLICT (name) DO UPDATE SET",
+          "  value = EXCLUDED.value,",
+          "  updated_by = EXCLUDED.updated_by,",
+          "  updated_at = EXCLUDED.updated_at",
+        ].join(" "),
+        params: [name, value, String(adminUserNo), toDbTime(ts)],
+      },
+      {
+        sql: "INSERT INTO bot.changes (changed_at, admin_user_no, kind, target) VALUES ($1, $2, $3, $4)",
+        params: [toDbTime(ts), adminUserNo, changeKind, name],
+      },
+    ]);
+  }
+
+  async function renameCommand(oldName, newName, adminUserNo, nowMs = nowFn()) {
+    if (typeof oldName !== "string" || !/^[a-z0-9_]{1,32}$/.test(oldName)) {
+      throw new TypeError("Invalid old command name.");
+    }
+    if (typeof newName !== "string" || !/^[a-z0-9_]{1,32}$/.test(newName)) {
+      throw new TypeError("Invalid new command name.");
+    }
+    assertPositiveAdmin(adminUserNo);
+    const ts = assertTimestamp(nowMs);
+
+    await batch([
+      {
+        sql: "UPDATE bot.commands SET name = $2, updated_by = $3, updated_at = $4 WHERE name = $1",
+        params: [oldName, newName, String(adminUserNo), toDbTime(ts)],
+      },
+      {
+        sql: "INSERT INTO bot.changes (changed_at, admin_user_no, kind, target) VALUES ($1, $2, $3, $4)",
+        params: [toDbTime(ts), adminUserNo, "rename_command", `${oldName}->${newName}`],
+      },
+    ]);
+  }
+
   // ============================================================
   // ENCRYPTED BAND SESSION (NFR-03: no container disk state)
   // ============================================================
@@ -802,6 +858,8 @@ function createStore(deps = {}) {
     syncTextDefaults,
     syncCommandNames,
     listCommands,
+    upsertCommand,
+    renameCommand,
     getSession,
     saveSession,
     listRecentChanges,

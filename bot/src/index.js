@@ -5,7 +5,8 @@ const { loadConfig, getSecretValues } = require("./config");
 const defaultLogger = require("./logger");
 const { createPermissions } = require("./permissions");
 const { createTexts } = require("./texts");
-const { createRouter } = require("./router");
+const { createRouter, COMMAND_SPECS } = require("./router");
+const { createCommandWizard } = require("./commands-wizard");
 const { createTransport } = require("./transport");
 const { createHealth } = require("./health");
 const { createHeartbeat } = require("./heartbeat");
@@ -28,6 +29,18 @@ function createApp(deps = {}) {
   const permissions = createPermissions(config.ADMIN_USER_NOS);
   const store = deps.store || createStore({ config, logger, now: nowFn, fetch: deps.fetch });
   const texts = createTexts(commands, { store, logger, now: nowFn });
+  const reservedCommandNames = new Set();
+  for (const spec of COMMAND_SPECS) {
+    reservedCommandNames.add(spec.name);
+    for (const alias of spec.aliases) reservedCommandNames.add(alias);
+  }
+  const commandWizard = createCommandWizard({
+    store,
+    texts,
+    reservedNames: reservedCommandNames,
+    logger,
+    now: nowFn,
+  });
   const clash = deps.clash || createClashClient({ config, logger, fetch: deps.fetch });
   const connection = (deps.createConnection || createTransport)({
     config,
@@ -109,6 +122,7 @@ function createApp(deps = {}) {
     hasSentMsgTid: connection.hasSentMsgTid,
     consumeCooldown:
       typeof connection.consumeCooldown === "function" ? connection.consumeCooldown : null,
+    tryHandleWizardNumeric: commandWizard.tryHandleNumericReply,
     handlers: {
       status: async () => health.formatStatusText(),
       addclan: clansHandler.handleAddClan,
@@ -119,6 +133,11 @@ function createApp(deps = {}) {
       cwlth: clansHandler.handleCwlTh,
       settext: texts.handleSetText,
       setlink: texts.handleSetLink,
+      newcmd: commandWizard.handleNewCmd,
+      editcmd: commandWizard.handleEditCmd,
+      set: commandWizard.handleSet,
+      confirm: commandWizard.handleConfirm,
+      cancel: commandWizard.handleCancel,
       checkweight: weightChecker.handleCheckWeight,
       ...(deps.handlers || {}),
     },

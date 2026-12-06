@@ -24,6 +24,11 @@ const COMMAND_SPECS = [
   { name: "cwlth", aliases: [], access: "admin", description: "Set Master 1 Town Hall level" },
   { name: "settext", aliases: [], access: "admin", description: "Update a bot text" },
   { name: "setlink", aliases: [], access: "admin", description: "Add or update a base link" },
+  { name: "newcmd", aliases: [], access: "admin", description: "Create a new custom command (with preview)" },
+  { name: "editcmd", aliases: [], access: "admin", description: "Edit an existing command interactively" },
+  { name: "set", aliases: [], access: "admin", description: "Set target value during !editcmd" },
+  { name: "confirm", aliases: [], access: "admin", description: "Confirm a pending !newcmd or !editcmd" },
+  { name: "cancel", aliases: [], access: "admin", description: "Cancel a pending !newcmd or !editcmd" },
   { name: "checkweight", aliases: [], access: "admin", description: "Check Master 1 war weight list" },
 ];
 
@@ -83,7 +88,16 @@ function formatAdminList() {
   return lines.join("\n");
 }
 
-function createRouter({ botUserNo, permissions, texts, logger, handlers = {}, hasSentMsgTid, consumeCooldown }) {
+function createRouter({
+  botUserNo,
+  permissions,
+  texts,
+  logger,
+  handlers = {},
+  hasSentMsgTid,
+  consumeCooldown,
+  tryHandleWizardNumeric,
+}) {
   function defaultHandler(name) {
     return handlers[name] || (async () => `${name} is not set up yet.`);
   }
@@ -143,6 +157,21 @@ function createRouter({ botUserNo, permissions, texts, logger, handlers = {}, ha
     if (!message || message.type !== "chat") return false;
     if (message.userNo === botUserNo) return false;
     if (typeof hasSentMsgTid === "function" && hasSentMsgTid(message.msgTid)) return false;
+
+    if (
+      typeof tryHandleWizardNumeric === "function" &&
+      permissions.isAdmin(message.userNo)
+    ) {
+      const wizardReply = await tryHandleWizardNumeric(message);
+      if (typeof wizardReply === "string" && wizardReply.length > 0) {
+        sendFn(message.channelId, wizardReply, {
+          userNo: message.userNo,
+          command: "editcmd",
+          cooldownChecked: false,
+        });
+        return true;
+      }
+    }
 
     const parsed = parseCommand(message.text);
     if (!parsed) return false;

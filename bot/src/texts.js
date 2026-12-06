@@ -168,6 +168,24 @@ function createTexts(commandsData, deps = {}) {
     return customCommands.has(name) ? customCommands.get(name) : null;
   }
 
+  function listCustomCommandNames() {
+    return Array.from(customCommands.keys()).sort();
+  }
+
+  function setCustomCommand(name, value) {
+    if (!isValidCustomCommandEntry(name, value)) return false;
+    customCommands.set(name, value.replace(/\r\n/g, "\n"));
+    return true;
+  }
+
+  function renameCustomCommand(oldName, newName) {
+    if (!customCommands.has(oldName) || !CUSTOM_COMMAND_NAME_RE.test(newName)) return false;
+    const val = customCommands.get(oldName);
+    customCommands.delete(oldName);
+    customCommands.set(newName, val);
+    return true;
+  }
+
   function getDefaultEntries() {
     const entries = [];
     for (const name of EDITABLE_TEXT_NAMES) {
@@ -387,6 +405,9 @@ function createTexts(commandsData, deps = {}) {
     loadSavedOverrides,
     loadCustomCommands,
     getCustomCommand,
+    listCustomCommandNames,
+    setCustomCommand,
+    renameCustomCommand,
     getDefaultEntries,
     getAllLinksReply,
     getSingleLinkReply,
