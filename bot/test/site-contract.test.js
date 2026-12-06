@@ -251,14 +251,16 @@ test(
     const store = createStore({ config: { DATABASE_URL: TEST_DB_URL }, logger: silentLogger });
     try {
       await store.initSchema();
+      const roleName = "nations_site_contract_test";
+      const password = "site-contract-test-only";
       await lockClient.query(
-        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nations_site') THEN CREATE ROLE nations_site LOGIN PASSWORD 'site-test-only'; END IF; END $$;"
+        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${roleName}') THEN CREATE ROLE ${roleName} LOGIN PASSWORD '${password}'; ELSE ALTER ROLE ${roleName} WITH LOGIN PASSWORD '${password}'; END IF; END $$;`
       );
-      await lockClient.query(SITE_USER_SQL);
+      await lockClient.query(SITE_USER_SQL.replaceAll("nations_site", roleName));
 
       const siteUrl = new URL(TEST_DB_URL);
-      siteUrl.username = "nations_site";
-      siteUrl.password = "site-test-only";
+      siteUrl.username = roleName;
+      siteUrl.password = password;
       const sitePool = new Pool({ connectionString: siteUrl.toString() });
 
       try {
