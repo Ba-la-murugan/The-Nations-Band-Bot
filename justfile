@@ -7,8 +7,8 @@ set shell := ["powershell.exe", "-NoLogo", "-Command"]
 project := "nations-band-bot"
 compose := "docker compose --project-name " + project
 
-# Matches the local `db` service in compose.yaml (localhost only).
-test_db_url := "postgres://nations_bot:local-dev-only@127.0.0.1:5432/nations"
+# Matches the local `db` service in compose.yaml (localhost port 5433).
+test_db_url := "postgres://nations_bot:local-dev-only@127.0.0.1:5433/nations"
 
 # Start the local stack in the background; rebuilds only a missing image.
 up:

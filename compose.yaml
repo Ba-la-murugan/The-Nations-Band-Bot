@@ -21,8 +21,8 @@ services:
       # Local-only password; override with a value in your shell if you prefer.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
     ports:
-      # Bound to localhost only: never reachable from the network.
-      - "127.0.0.1:5432:5432"
+      # Bound to localhost only on 5433 so it never clashes with other projects on 5432.
+      - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
       # SQL helpers for "just db-setup" (not run automatically on first boot).
