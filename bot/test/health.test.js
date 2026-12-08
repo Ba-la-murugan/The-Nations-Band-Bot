@@ -220,3 +220,34 @@ test("HTTP server sets strict security headers on health, live, 404, and 405 res
     assert.equal(res.headers["Referrer-Policy"], "no-referrer");
   }
 });
+
+test("/health reports 503 problem in wildcard mode (0 channels) on login failure or after startup grace", () => {
+  let clock = 0;
+  let lastLoginFailure = null;
+
+  const health = createHealth({
+    startedAt: 0,
+    now: () => clock,
+    getChannelStates: () => [],
+    getLastLoginFailure: () => lastLoginFailure,
+  });
+
+  // Inside grace window with no login failure yet: still booting -> 200 ok.
+  clock = 30000;
+  let res = mockRes();
+  health.handleHttpRequest({ method: "GET", url: "/health" }, res);
+  assert.equal(res.statusCode, 200);
+
+  // Inside grace window with a login failure and 0 channels -> immediate 503 problem.
+  lastLoginFailure = { at: 30000, channelId: null, reason: "BAND showed the login page" };
+  res = mockRes();
+  health.handleHttpRequest({ method: "GET", url: "/health" }, res);
+  assert.equal(res.statusCode, 503);
+
+  // Past grace window with 0 connected chats even without login failure -> 503 problem.
+  lastLoginFailure = null;
+  clock = TEN_MINUTES_MS + 1000;
+  res = mockRes();
+  health.handleHttpRequest({ method: "GET", url: "/health" }, res);
+  assert.equal(res.statusCode, 503);
+});

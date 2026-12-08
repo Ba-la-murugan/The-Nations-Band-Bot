@@ -54,16 +54,18 @@ function createHealth(deps = {}) {
     const uptimeMs = Math.max(0, now - startedAt);
     const pastStartupGrace = uptimeMs >= TEN_MINUTES_MS;
     const channels = getChannelStates();
+    const lastLoginFailure = getLastLoginFailure();
     const db = getDatabaseState();
 
-    const hasLoginRefused = channels.some(
-      (c) => Boolean(c.loginRefused) || c.status === "re-auth-needed"
-    );
+    const hasLoginRefused =
+      channels.some((c) => Boolean(c.loginRefused) || c.status === "re-auth-needed") ||
+      (channels.length === 0 && Boolean(lastLoginFailure));
     const hasStaleDisconnect =
       pastStartupGrace &&
-      channels.some(
-        (c) => c.status !== "connected" && now - (c.since || startedAt) >= TEN_MINUTES_MS
-      );
+      (channels.length === 0 ||
+        channels.some(
+          (c) => c.status !== "connected" && now - (c.since || startedAt) >= TEN_MINUTES_MS
+        ));
     const hasDbProblem =
       pastStartupGrace &&
       Boolean(db.configured) &&
