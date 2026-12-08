@@ -759,17 +759,44 @@ function createStore(deps = {}) {
     }
     assertPositiveAdmin(adminUserNo);
     const ts = assertTimestamp(nowMs);
+    if (!configured) {
+      throw new StoreUnavailableError("Database is not configured.");
+    }
 
-    await batch([
-      {
-        sql: "UPDATE bot.commands SET name = $2, updated_by = $3, updated_at = $4 WHERE name = $1",
-        params: [oldName, newName, String(adminUserNo), toDbTime(ts)],
-      },
-      {
-        sql: "INSERT INTO bot.changes (changed_at, admin_user_no, kind, target) VALUES ($1, $2, $3, $4)",
-        params: [toDbTime(ts), adminUserNo, "rename_command", `${oldName}->${newName}`],
-      },
-    ]);
+    let client;
+    try {
+      client = await getPool().connect();
+    } catch (err) {
+      throw wrapError(err);
+    }
+    try {
+      await client.query("BEGIN");
+      const updateRes = await client.query(
+        "UPDATE bot.commands SET name = $2, updated_by = $3, updated_at = $4 WHERE name = $1",
+        [oldName, newName, String(adminUserNo), toDbTime(ts)]
+      );
+      if (!updateRes || updateRes.rowCount === 0) {
+        await client.query("ROLLBACK");
+        markSuccess();
+        return false;
+      }
+      await client.query(
+        "INSERT INTO bot.changes (changed_at, admin_user_no, kind, target) VALUES ($1, $2, $3, $4)",
+        [toDbTime(ts), adminUserNo, "rename_command", `${oldName}->${newName}`]
+      );
+      await client.query("COMMIT");
+      markSuccess();
+      return true;
+    } catch (err) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // Keep original failure.
+      }
+      throw wrapError(err);
+    } finally {
+      client.release();
+    }
   }
 
   // ============================================================

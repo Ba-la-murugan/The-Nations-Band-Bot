@@ -341,7 +341,7 @@ dbTest("createApp loads saved texts from Postgres and stays online when the data
     }
   }
 
-  await store.setText("guide", "Saved DB Guide", 1001, 7000, "set_text");
+  await store.setText("cwlrules", "Saved DB CWL Rules", 1001, 7000, "set_text");
 
   const baseEnv = {
     BAND_TRANSPORT: "ws",
@@ -364,7 +364,7 @@ dbTest("createApp loads saved texts from Postgres and stays online when the data
   });
   await appOk.start();
   try {
-    assert.equal(appOk.texts.getText("guide"), "Saved DB Guide");
+    assert.equal(appOk.texts.getText("cwlrules"), "Saved DB CWL Rules");
     const statusReplies = [];
     await appOk.router.handleMessage(
       { type: "chat", channelId: "C-test1", userNo: 1001, text: "!status", msgTid: "s1" },
@@ -392,7 +392,7 @@ dbTest("createApp loads saved texts from Postgres and stays online when the data
   });
   await appDown.start();
   try {
-    assert.ok(appDown.texts.getText("guide").includes("The Nations Guide:"));
+    assert.ok(appDown.texts.getText("cwlrules").includes("Rules:"));
     const statusReplies = [];
     await appDown.router.handleMessage(
       { type: "chat", channelId: "C-test1", userNo: 1001, text: "!status", msgTid: "s2" },

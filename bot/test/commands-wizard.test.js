@@ -87,7 +87,7 @@ function makeHarness(clockRef = { now: 1000000 }) {
     return replies[0] || null;
   }
 
-  return { send, texts, savedCommands, renamedCommands, savedTexts };
+  return { send, store, texts, savedCommands, renamedCommands, savedTexts };
 }
 
 test("!newcmd previews, saves on !confirm, blocks built-ins/duplicates, and !cancel aborts", async () => {
@@ -183,4 +183,21 @@ test("!editcmd edits built-in text directly and enforces TTL, admin isolation, a
     const reply = await h.send(cmd, 42);
     assert.equal(reply, "Unavailable");
   }
+});
+
+test("!editcmd rename handles a command deleted externally before !confirm", async () => {
+  const h = makeHarness();
+  await h.send("!newcmd temp Hello");
+  await h.send("!confirm");
+
+  // Simulate website deleting the row before admin confirms rename.
+  h.store.renameCommand = async () => false;
+
+  await h.send("!editcmd");
+  await h.send("!7");
+  await h.send("!1");
+  await h.send("!set renamed");
+  const reply = await h.send("!confirm");
+  assert.match(reply, /no longer exists/i);
+  assert.equal(h.texts.getCustomCommand("renamed"), null);
 });

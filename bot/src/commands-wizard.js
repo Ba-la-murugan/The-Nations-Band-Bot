@@ -6,6 +6,7 @@ const { StoreUnavailableError } = require("./store");
 const { isValidCustomCommandEntry } = require("./texts");
 
 const WIZARD_TTL_MS = 5 * 60 * 1000;
+const MAX_WIZARD_SESSIONS = 100;
 const MAX_TEXT_LENGTH = 2000;
 const CUSTOM_NAME_RE = /^[a-z0-9_]{1,32}$/;
 const NON_LINEBREAK_CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
@@ -62,7 +63,18 @@ function createCommandWizard({ store, texts, reservedNames = new Set(), logger, 
   }
 
   function setSession(channelId, userNo, data) {
-    sessions.set(sessionKey(channelId, userNo), { ...data, updatedAt: now() });
+    const currentNow = now();
+    for (const [k, v] of sessions.entries()) {
+      if (currentNow - v.updatedAt > WIZARD_TTL_MS) {
+        sessions.delete(k);
+      }
+    }
+    const key = sessionKey(channelId, userNo);
+    if (!sessions.has(key) && sessions.size >= MAX_WIZARD_SESSIONS) {
+      const oldestKey = sessions.keys().next().value;
+      if (oldestKey !== undefined) sessions.delete(oldestKey);
+    }
+    sessions.set(key, { ...data, updatedAt: currentNow });
   }
 
   function clearSession(channelId, userNo) {
@@ -263,7 +275,11 @@ function createCommandWizard({ store, texts, reservedNames = new Set(), logger, 
       }
 
       if (session.kind === "rename_custom_command") {
-        await store.renameCommand(session.oldName, session.newName, userNo, now());
+        const renamed = await store.renameCommand(session.oldName, session.newName, userNo, now());
+        if (renamed === false) {
+          clearSession(channelId, userNo);
+          return `Command !${session.oldName} no longer exists. Nothing was saved.`;
+        }
         texts.renameCustomCommand(session.oldName, session.newName);
         clearSession(channelId, userNo);
         log.info(`Admin ${userNo} renamed custom command !${session.oldName} -> !${session.newName}.`);
