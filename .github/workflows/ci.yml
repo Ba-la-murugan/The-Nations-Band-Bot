@@ -65,6 +65,9 @@ jobs:
       - name: Run bot test suite against Postgres
         run: npm test
 
+      - name: Verify production Docker image builds
+        run: docker build --file Dockerfile .
+
   image:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'

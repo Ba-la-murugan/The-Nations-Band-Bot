@@ -38,7 +38,7 @@ Nations BAND Bot is a Node.js chat bot for The Nations alliance. It connects to 
 
 ## Known Gaps (Honest Checklist)
 
-- [ ] **Multi-chat single-tab live verification:** Confirmed live incoming frames on 1 chat (`C-xgRF`); still needs a manual live test with 2+ chats in `CHANNEL_IDS` to confirm whether one open chat tab receives frames for every configured chat.
+- [ ] **Multi-chat single-tab live verification:** Confirmed live incoming frames on 1 chat (`C-xgRF`); wildcard `CHANNEL_IDS=*` discovery and `/health` 0-chat outage alerting are now unit-tested, and multi-chat live verification is ready once the BAND session is refreshed.
 - [ ] **Production VPS / Dokploy & backups:** VPS deployment, Dokploy health/rollback checks, Healthchecks.io Discord alerts, and encrypted Google Drive Postgres backup + restore drill are owner-side tasks still pending.
 - [ ] **DNS rebinding TOCTOU window in `weight.js`:** `weight.js` validates DNS-resolved IPs immediately before each `fetch` hop, but Node's built-in `fetch` resolves DNS again on connect (low practical risk because `WEIGHT_LIST_URL` is owner-configured, not user-supplied).
 - [ ] **Local pre-commit secret scanner:** No local `gitleaks` pre-commit hook is installed automatically; `.gitignore` keeps `.env` and `dev-secrets/` untracked, and GitHub Secret Scanning protects the remote repo.
@@ -47,7 +47,7 @@ Nations BAND Bot is a Node.js chat bot for The Nations alliance. It connects to 
 
 ## Rotating Compromised Credentials
 
-1. **BAND session / `AUTH_TOKEN`:** Sign out the bot account on BAND, sign back in, re-capture with `node dev-secrets/fetch-secrets.js`, re-import with `node bot/scripts/save-session.js dev-secrets/band-session.json`, and update `AUTH_TOKEN` if using `ws` fallback.
+1. **BAND session / `AUTH_TOKEN`:** Sign out the bot account on BAND, sign back in, re-capture & import locally with `just login` (or `node dev-secrets/fetch-secrets.js` + `just push-session <host> <container>` for the VPS), and update `AUTH_TOKEN` if using `ws` fallback.
 2. **`SESSION_ENCRYPTION_KEY`:** Generate a new 32-byte random hex key, update `SESSION_ENCRYPTION_KEY` in Dokploy / `bot/.env`, and re-import `dev-secrets/band-session.json` with `save-session.js`.
 3. **`DATABASE_URL`:** Rotate the `nations_bot` Postgres password on the VPS and update `DATABASE_URL` in Dokploy.
 4. **`COC_API_TOKEN`:** Revoke the key in the Supercell Developer Portal and issue a new key scoped to the RoyaleAPI proxy IP (`45.79.218.79`).
