@@ -243,6 +243,7 @@ test("only band.us origins are allowed, and login pages are recognised", () => {
   assert.equal(isAllowedRequestUrl("not a url"), false);
 
   assert.equal(isLoginUrl("https://www.band.us/signin"), true);
+  assert.equal(isLoginUrl("https://www.band.us/about/global/intro"), true);
   assert.equal(isLoginUrl("https://www.band.us/login?next=/band/1"), true);
   assert.equal(isLoginUrl("https://www.band.us/band/123456"), false);
 });
@@ -743,5 +744,52 @@ test("client discovers bandId from BAND JSON responses, opens chat, and reuses o
   );
   assert.equal(fake.page.typed, "pong");
   assert.deepEqual(fake.page.keys, ["Enter"]);
+  client.close();
+});
+
+test("wildcard CHANNEL_IDS=['*'] discovers bands and chats instead of returning early with 0 chats", async () => {
+  const fake = createFakePuppeteer({
+    supportOff: true,
+    async onGoto(url, emitResponse) {
+      if (url === "https://www.band.us/") {
+        await emitResponse({
+          url: () => "https://api-sg.band.us/v2.3.0/get_band_list",
+          headers: () => ({ "content-type": "application/json" }),
+          text: async () => JSON.stringify({ bands: [{ band_no: 102450842 }] }),
+        });
+      }
+      if (url === "https://www.band.us/band/102450842/chat") {
+        await emitResponse({
+          url: () => "https://api-sg.band.us/v2.0.0/get_open_chat_channels",
+          headers: () => ({ "content-type": "application/json" }),
+          text: async () =>
+            JSON.stringify({
+              result_data: {
+                channels: [{ channel_id: "C-x3qr" }, { channel_id: "C-xgRF" }],
+              },
+            }),
+        });
+      }
+    },
+  });
+
+  const client = createPuppeteerClient({
+    config: makeConfig({ CHANNEL_IDS: ["*"] }),
+    logger: createSilentLogger(),
+    puppeteer: fake.puppeteer,
+    ...fakeTimers(),
+    setTimeout: (fn) => setImmediate(fn),
+  });
+  await client.connect();
+
+  assert.deepEqual(
+    client.getChannelStates().map((s) => s.channelId),
+    ["C-x3qr", "C-xgRF"]
+  );
+  assert.deepEqual(fake.calls.navigations, [
+    "https://www.band.us/",
+    "https://www.band.us/band/102450842/chat",
+    "https://www.band.us/band/102450842/chat/C-x3qr",
+  ]);
   client.close();
 });

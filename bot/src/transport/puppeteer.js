@@ -12,9 +12,10 @@ const net = require("node:net");
 const BAND_HOME_URL = "https://www.band.us/";
 const BAND_CHAT_URL_TEMPLATE = "https://www.band.us/band/{channelId}/chat";
 const BAND_SCOPED_CHAT_URL_TEMPLATE = "https://www.band.us/band/{bandId}/chat/{channelId}";
-const LOGIN_URL_RE = /\/(sign-?in|login|auth)(\/|\?|$)/i;
+const LOGIN_URL_RE = /\/(sign-?in|login|auth|about\/global\/intro)(\/|\?|$)/i;
 const BAND_ID_HREF_RE = /\/band\/(\d+)(?:\/|$|\?)/;
-const DISCOVERED_CHANNEL_ID_RE = /"(C-[A-Za-z0-9_-]{2,64})"/g;
+const BAND_NO_JSON_RE = /"band_no"\s*:\s*"?(\d{4,15})"?/g;
+const DISCOVERED_CHANNEL_ID_RE = /(?:(?:"(?:channel_id|chat_id|channelId|ct)"\s*:\s*")|\/chat\/|")(C-[A-Za-z0-9_-]{2,64})"?/g;
 const SAFE_CHANNEL_ID_RE = /^C-[A-Za-z0-9_-]{2,64}$/;
 const ALLOWED_STATIC_ASSET_HOSTS = new Set(["ssl.pstatic.net"]);
 const BLOCKED_RESOURCE_TYPES = new Set(["font", "media"]);
@@ -260,7 +261,7 @@ function createPuppeteerClient(deps = {}) {
         if (!u.pathname.includes("band_list")) return;
         const text = await res.text();
         if (text.length > 2 * 1024 * 1024) return;
-        for (const match of text.matchAll(/"band_no"\s*:\s*(\d{4,15})/g)) {
+        for (const match of text.matchAll(BAND_NO_JSON_RE)) {
           discoveredBandIds.add(match[1]);
         }
       } catch {
@@ -291,8 +292,21 @@ function createPuppeteerClient(deps = {}) {
 
     await discoverAndOpenChat(page, discoveredBandIds, onHomeResponse);
 
+    if (isLoginUrl(page.url())) {
+      for (const state of channelStates.values()) {
+        state.loginRefused = true;
+        setStatus(state, "re-auth-needed");
+      }
+      recordLoginFailure(null, "BAND showed the login page");
+      logger.error("BAND session is not signed in — capture fresh cookies with dev-secrets.");
+      return;
+    }
+
     for (const state of channelStates.values()) {
       setStatus(state, "connected");
+    }
+    if (channelStates.size > 0) {
+      lastLoginFailure = null;
     }
     reconnectAttempt = 0;
     startTimers();
@@ -304,15 +318,15 @@ function createPuppeteerClient(deps = {}) {
   // Discover each configured channelId's numeric bandId from BAND's own chat-list responses, then
   // open the first configured chat so incoming frames start flowing immediately.
   async function discoverAndOpenChat(target, discoveredBandIds, onHomeResponse) {
-    if (!target || closed || channelStates.size === 0) {
+    if (!target || closed || (!acceptAllChannels && channelStates.size === 0)) {
       if (typeof target.off === "function" && onHomeResponse) target.off("response", onHomeResponse);
       return;
     }
 
-    // Wait briefly for BAND's get_band_list JSON response on the home page (no-op in mock tests).
+    // Wait for BAND's JS bundle to boot and return band_no JSON on the home page (no-op in mock tests).
     const isRealPage = typeof target.off === "function";
     if (isRealPage) {
-      for (let i = 0; i < 20 && !closed && discoveredBandIds.size === 0; i += 1) {
+      for (let i = 0; i < 40 && !closed && discoveredBandIds.size === 0; i += 1) {
         await delay(250);
       }
       if (onHomeResponse) target.off("response", onHomeResponse);
@@ -344,7 +358,10 @@ function createPuppeteerClient(deps = {}) {
       }
     }
 
-    if (bandIds.length === 0) return;
+    if (bandIds.length === 0) {
+      logger.warn("BAND discovery found 0 band(s) on the home page.");
+      return;
+    }
 
     const allMapped = () => {
       if (acceptAllChannels) return false;
@@ -357,15 +374,19 @@ function createPuppeteerClient(deps = {}) {
     for (const bandId of bandIds) {
       if (closed || allMapped()) break;
       let sawChatApi = false;
+      const seenPaths = new Set();
       const onResponse = async (res) => {
         try {
           const u = new URL(res.url());
           if (u.hostname !== "band.us" && !u.hostname.endsWith(".band.us")) return;
           const ct = (res.headers && res.headers()["content-type"]) || "";
           if (!ct.includes("json")) return;
+          if (seenPaths.size < 20) seenPaths.add(u.pathname);
           const text = await res.text();
           if (text.length > 2 * 1024 * 1024) return;
-          if (u.pathname.includes("chat_channels")) sawChatApi = true;
+          if (u.pathname.includes("chat_channels") || u.pathname.includes("chat_list")) {
+            sawChatApi = true;
+          }
           if (acceptAllChannels) {
             for (const match of text.matchAll(DISCOVERED_CHANNEL_ID_RE)) {
               const cid = match[1];
@@ -394,10 +415,37 @@ function createPuppeteerClient(deps = {}) {
           waitUntil: "domcontentloaded",
           timeout: CONFIG.PAGE_LOAD_TIMEOUT_MS,
         });
-        for (let i = 0; i < 16 && !closed && !allMapped() && !sawChatApi; i += 1) {
+        for (let i = 0; i < 60 && !closed && !allMapped() && !sawChatApi; i += 1) {
           await delay(250);
         }
-        if (sawChatApi && !allMapped()) await delay(300);
+        if (sawChatApi && !allMapped()) await delay(500);
+        if (acceptAllChannels && channelStates.size === 0 && typeof target.evaluate === "function") {
+          const domHrefs = await target
+            .evaluate(() =>
+              typeof document === "undefined"
+                ? []
+                : Array.from(document.querySelectorAll('a[href*="/chat/"]')).map(
+                    (el) => el.getAttribute("href") || ""
+                  )
+            )
+            .catch(() => []);
+          if (Array.isArray(domHrefs)) {
+            for (const href of domHrefs) {
+              const m = /\/chat\/(C-[A-Za-z0-9_-]{2,64})/.exec(String(href));
+              if (m && !channelBandIds.has(m[1])) {
+                channelBandIds.set(m[1], bandId);
+                if (!channelStates.has(m[1])) {
+                  channelStates.set(m[1], createChannelState(m[1]));
+                }
+              }
+            }
+          }
+        }
+        if (channelStates.size === 0) {
+          logger.debug(
+            `BAND chat page saw ${seenPaths.size} JSON path(s): ${Array.from(seenPaths).join(", ") || "(none)"}`
+          );
+        }
       } catch {
         // Skip unreachable Band and continue.
       } finally {
@@ -414,6 +462,10 @@ function createPuppeteerClient(deps = {}) {
         timeout: CONFIG.PAGE_LOAD_TIMEOUT_MS,
       });
       logger.info(`Opened BAND chat listener for ${channelBandIds.size}/${channelStates.size} chat(s).`);
+    } else if (!closed) {
+      logger.warn(
+        `BAND discovery found ${bandIds.length} band(s) but 0 chat(s).`
+      );
     }
   }
 

@@ -50,9 +50,12 @@ function parsePositiveInt(raw, fieldName) {
   return num;
 }
 
-function parseChannelIds(raw) {
+function parseChannelIds(raw, transport = "puppeteer") {
   const str = typeof raw === "string" ? raw.trim() : "";
   if (!str) {
+    if (transport === "puppeteer") {
+      return ["*"];
+    }
     throw new Error("Missing required setting: CHANNEL_IDS.");
   }
   if (str === "*" || str.toUpperCase() === "ALL") {
@@ -278,7 +281,7 @@ function validateEnv(env = process.env, options = {}) {
     BAND_TRANSPORT === "ws"
   );
   const BOT_USER_NO = parsePositiveInt(env.BOT_USER_NO, "BOT_USER_NO");
-  const CHANNEL_IDS = parseChannelIds(env.CHANNEL_IDS);
+  const CHANNEL_IDS = parseChannelIds(env.CHANNEL_IDS, BAND_TRANSPORT);
   const ADMIN_USER_NOS = parseAdminUserNos(env.ADMIN_USER_NOS);
 
   const rawAlertChannel = typeof env.ALERT_CHANNEL_ID === "string" ? env.ALERT_CHANNEL_ID.trim() : "";
@@ -287,7 +290,7 @@ function validateEnv(env = process.env, options = {}) {
     if (!CHANNEL_ID_RE.test(rawAlertChannel)) {
       throw new Error("Invalid ALERT_CHANNEL_ID: must match C-<alphanumeric>.");
     }
-    if (!CHANNEL_IDS.includes(rawAlertChannel)) {
+    if (!CHANNEL_IDS.includes("*") && !CHANNEL_IDS.includes(rawAlertChannel)) {
       throw new Error("Invalid ALERT_CHANNEL_ID: must also be listed in CHANNEL_IDS.");
     }
     ALERT_CHANNEL_ID = rawAlertChannel;

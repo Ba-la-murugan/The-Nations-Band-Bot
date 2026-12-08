@@ -257,3 +257,23 @@ test("validateEnv accepts only a public HTTPS HEARTBEAT_URL and keeps it secret"
     assert.throws(() => validateEnv(browserEnv({ HEARTBEAT_URL: bad })), /HEARTBEAT_URL/, bad);
   }
 });
+
+test("validateEnv defaults CHANNEL_IDS to all chats (*) in puppeteer mode and allows ALERT_CHANNEL_ID", () => {
+  const omitted = browserEnv({ ALERT_CHANNEL_ID: "C-alert1" });
+  delete omitted.CHANNEL_IDS;
+  const cfgOmitted = validateEnv(omitted);
+  assert.deepEqual(cfgOmitted.CHANNEL_IDS, ["*"]);
+  assert.equal(cfgOmitted.ALERT_CHANNEL_ID, "C-alert1");
+
+  const cfgEmpty = validateEnv(browserEnv({ CHANNEL_IDS: "   ", ALERT_CHANNEL_ID: "C-alert2" }));
+  assert.deepEqual(cfgEmpty.CHANNEL_IDS, ["*"]);
+  assert.equal(cfgEmpty.ALERT_CHANNEL_ID, "C-alert2");
+
+  const cfgSelected = validateEnv(browserEnv({ CHANNEL_IDS: "C-x3qr, C-xgRF" }));
+  assert.deepEqual(cfgSelected.CHANNEL_IDS, ["C-x3qr", "C-xgRF"]);
+
+  assert.throws(
+    () => validateEnv(validPhase1Env({ CHANNEL_IDS: "" })),
+    /Missing required setting: CHANNEL_IDS/
+  );
+});
