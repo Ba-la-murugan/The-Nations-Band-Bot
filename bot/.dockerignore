@@ -9,7 +9,9 @@ npm-debug.log*
 
 # Tests, tooling, and local-only helpers stay out of the runtime image.
 test
-scripts
+scripts/*
+!scripts/save-session.js
+!scripts/migrate.js
 db
 Dockerfile
 .dockerignore

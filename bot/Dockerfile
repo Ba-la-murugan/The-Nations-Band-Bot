@@ -23,6 +23,7 @@ COPY package.json ./
 COPY src ./src
 COPY content ./content
 COPY migrations ./migrations
+COPY scripts/save-session.js scripts/migrate.js ./scripts/
 
 USER node
 EXPOSE 8080

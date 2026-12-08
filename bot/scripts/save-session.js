@@ -33,22 +33,52 @@ function loadSessionSettings() {
   };
 }
 
+async function readStdin(maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    process.stdin.on("data", (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        process.stdin.destroy();
+        reject(new Error("oversized"));
+        return;
+      }
+      chunks.push(buf);
+    });
+    process.stdin.on("end", () => {
+      if (total === 0) {
+        reject(new Error("empty"));
+        return;
+      }
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    });
+    process.stdin.on("error", reject);
+  });
+}
+
 async function main(argv) {
   const target = typeof argv[2] === "string" ? argv[2].trim() : "";
   if (!target) {
-    console.error("Usage: node scripts/save-session.js <captured-session.json>");
+    console.error("Usage: node scripts/save-session.js <captured-session.json | ->");
     return 1;
   }
 
   let raw;
   try {
-    const file = path.resolve(process.cwd(), target);
-    const stat = fs.statSync(file);
-    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_FILE_BYTES) {
-      console.error("The session file must be a normal JSON file under 512 KB.");
-      return 1;
+    if (target === "-") {
+      const text = await readStdin(MAX_FILE_BYTES);
+      raw = JSON.parse(text);
+    } else {
+      const file = path.resolve(process.cwd(), target);
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_FILE_BYTES) {
+        console.error("The session file must be a normal JSON file under 512 KB.");
+        return 1;
+      }
+      raw = JSON.parse(fs.readFileSync(file, "utf8"));
     }
-    raw = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     console.error(`The session file could not be read as JSON: ${target}`);
     return 1;
