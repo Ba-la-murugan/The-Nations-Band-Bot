@@ -8,7 +8,7 @@ const MAX_LINK_LENGTH = 300;
 const MIN_TH_LEVEL = 8;
 const MAX_TH_LEVEL = 30;
 const COC_LINK_PREFIX = "https://link.clashofclans.com/";
-const EDITABLE_TEXT_NAMES = Object.freeze(["help", "cwl", "clans", "guide", "bonus", "fwa"]);
+const EDITABLE_TEXT_NAMES = Object.freeze(["help", "cwl", "cwlrules", "clans", "bonus", "fwa"]);
 const EDITABLE_TEXT_SET = new Set(EDITABLE_TEXT_NAMES);
 const NON_LINEBREAK_CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
@@ -252,6 +252,10 @@ function createTexts(commandsData, deps = {}) {
     for (const level of levels) {
       lines.push(lineFormat.replaceAll("{level}", String(level)));
       lines.push(linksMap.get(level));
+    }
+    const footer = getTemplate("linksFooter");
+    if (footer) {
+      lines.push("", footer);
     }
     return lines.join("\n");
   }

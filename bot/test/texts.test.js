@@ -128,7 +128,7 @@ test("!settext usage lists all six editable names when args are missing or unkno
   const texts = createTexts(commands, { store, logger: createFakeLogger(), now: () => 1000 });
 
   const expectedUsage =
-    "Usage: !settext <name> <text|default>\nNames: help, cwl, clans, guide, bonus, fwa";
+    "Usage: !settext <name> <text|default>\nNames: help, cwl, cwlrules, clans, bonus, fwa";
 
   assert.equal(await texts.handleSetText({ argsText: "", userNo: 1001 }), expectedUsage);
   assert.equal(await texts.handleSetText({ argsText: "   ", userNo: 1001 }), expectedUsage);
@@ -143,17 +143,17 @@ test("!settext saves multiline text, persists across app restart, and resets wit
   const store = createFakeStore();
   const logger = createFakeLogger();
   const first = createTestAppHarness({ store, logger });
-  const startingGuide = createTexts(first.commands).getText("guide");
+  const startingGuide = createTexts(first.commands).getText("cwlrules");
 
   await first.app.start();
   assert.equal(store.initCalls, 1);
 
-  const saveResult = await first.app.texts.handleSetText({ argsText: "guide Line one\r\nLine two\nLine three", userNo: 1001 });
-  assert.equal(saveResult, "Saved: guide");
+  const saveResult = await first.app.texts.handleSetText({ argsText: "cwlrules Line one\r\nLine two\nLine three", userNo: 1001 });
+  assert.equal(saveResult, "Saved: cwlrules");
 
-  const immediateRead = await first.sendChat("!guide", 2002);
+  const immediateRead = await first.sendChat("!cwlrules", 2002);
   assert.equal(immediateRead.reply, "Line one\nLine two\nLine three");
-  assert.equal(store.texts.get("guide"), "Line one\nLine two\nLine three");
+  assert.equal(store.texts.get("cwlrules"), "Line one\nLine two\nLine three");
 
   // Full text body must never appear in logger output.
   for (const [, line] of logger.entries) {
@@ -167,15 +167,15 @@ test("!settext saves multiline text, persists across app restart, and resets wit
   const second = createTestAppHarness({ store, logger });
   await second.app.start();
 
-  const afterRestartRead = await second.sendChat("!guide", 2002);
+  const afterRestartRead = await second.sendChat("!cwlrules", 2002);
   assert.equal(afterRestartRead.reply, "Line one\nLine two\nLine three");
 
-  const resetResult = await second.app.texts.handleSetText({ argsText: "GUIDE default", userNo: 1001 });
-  assert.equal(resetResult, "Back to the starting text: guide");
+  const resetResult = await second.app.texts.handleSetText({ argsText: "CWLRULES default", userNo: 1001 });
+  assert.equal(resetResult, "Back to the starting text: cwlrules");
 
-  const afterResetRead = await second.sendChat("!guide", 2002);
+  const afterResetRead = await second.sendChat("!cwlrules", 2002);
   assert.equal(afterResetRead.reply, startingGuide);
-  assert.equal(store.texts.has("guide"), false);
+  assert.equal(store.texts.has("cwlrules"), false);
 
   await second.app.stop();
 });
@@ -242,8 +242,8 @@ test("non-admin cannot run !settext and store remains untouched (negative authz)
   assert.equal(store.texts.size, 0);
   assert.equal(store.changes.length, 0);
 
-  const publicGuide = await harness.sendChat("!guide", 2002);
-  assert.equal(publicGuide.reply, createTexts(harness.commands).getText("guide"));
+  const publicGuide = await harness.sendChat("!cwlrules", 2002);
+  assert.equal(publicGuide.reply, createTexts(harness.commands).getText("cwlrules"));
 
   await harness.app.stop();
 });
@@ -327,13 +327,13 @@ test("!setlink adds TH19 first in !links, persists across restart, and resets de
   assert.ok((await second.sendChat("!th15", 2002)).reply.includes(startingTh15));
   assert.equal(store.texts.has("th15"), false);
 
-  // Reset TH19 (not in commands.json) -> removes link completely.
+  // Reset TH19 (now in commands.json) -> restores starting link.
   const reset19 = await second.app.texts.handleSetLink({ argsText: "th19 default", userNo: 1001 });
-  assert.equal(reset19, "Removed the saved TH19 link.");
+  assert.equal(reset19, "Back to the starting TH19 link.");
   assert.equal(store.texts.has("th19"), false);
 
   const linksAfterReset = await second.sendChat("!links", 2002);
-  assert.ok(!linksAfterReset.reply.includes("TH19"));
+  assert.ok(linksAfterReset.reply.includes("TH19"));
   assert.ok(!(await second.sendChat("!th19", 2002)).reply.includes(th19Link));
 
   await second.app.stop();

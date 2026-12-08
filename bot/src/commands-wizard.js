@@ -10,7 +10,7 @@ const MAX_TEXT_LENGTH = 2000;
 const CUSTOM_NAME_RE = /^[a-z0-9_]{1,32}$/;
 const NON_LINEBREAK_CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
 const NUMBER_CMD_RE = /^[!;](\d+)$/;
-const EDITABLE_BUILTIN_NAMES = Object.freeze(["help", "cwl", "clans", "guide", "bonus", "fwa"]);
+const EDITABLE_BUILTIN_NAMES = Object.freeze(["help", "cwl", "cwlrules", "clans", "bonus", "fwa"]);
 
 function normalizeCommandName(raw) {
   if (typeof raw !== "string") return "";

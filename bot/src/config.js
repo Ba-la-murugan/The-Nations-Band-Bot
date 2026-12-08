@@ -11,7 +11,7 @@ const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const VALID_LOG_LEVELS = new Set(["DEBUG", "INFO", "WARN", "ERROR"]);
 const VALID_TRANSPORTS = new Set(["puppeteer", "ws"]);
 const MIN_SESSION_KEY_LENGTH = 16;
-const REQUIRED_TEXT_KEYS = ["help", "cwl", "clans", "guide", "bonus", "fwa"];
+const REQUIRED_TEXT_KEYS = ["help", "cwl", "cwlrules", "clans", "bonus", "fwa"];
 const REQUIRED_TEMPLATE_KEYS = ["linksHeader", "thSingleFormat", "thListFormat", "invalidTh", "unknownCommand"];
 
 const FIXED = Object.freeze({

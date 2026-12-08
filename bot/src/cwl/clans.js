@@ -19,9 +19,29 @@ const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const DIGITS_RE = /^\d+$/;
 
 const LEAGUE_ORDER = Object.freeze({
-  "Master League I": 1,
-  "Master League II": 2,
-  "Master League III": 3,
+  "Legend League": 1,
+  "Titan League I": 2,
+  "Titan League II": 3,
+  "Titan League III": 4,
+  "Champion League I": 5,
+  "Champion League II": 6,
+  "Champion League III": 7,
+  "Master League I": 8,
+  "Master League II": 9,
+  "Master League III": 10,
+  "Crystal League I": 11,
+  "Crystal League II": 12,
+  "Crystal League III": 13,
+  "Gold League I": 14,
+  "Gold League II": 15,
+  "Gold League III": 16,
+  "Silver League I": 17,
+  "Silver League II": 18,
+  "Silver League III": 19,
+  "Bronze League I": 20,
+  "Bronze League II": 21,
+  "Bronze League III": 22,
+  Unranked: 23,
 });
 
 const sanitizeDisplayName = sanitizeClanDisplayName;
@@ -57,7 +77,7 @@ function extractTagInput(rawToken) {
 function getLeagueRank(warLeague) {
   return Object.prototype.hasOwnProperty.call(LEAGUE_ORDER, warLeague)
     ? LEAGUE_ORDER[warLeague]
-    : 4;
+    : 24;
 }
 
 function sortClansForDisplay(clans, getLeagueForTag = () => "") {

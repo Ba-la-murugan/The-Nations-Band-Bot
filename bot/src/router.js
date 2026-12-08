@@ -7,9 +7,9 @@ const CWLTH_WORD_RE = /^cwlth(\d+)$/;
 const COMMAND_SPECS = [
   { name: "ping", aliases: [], access: "public", description: "Check if the bot is alive" },
   { name: "help", aliases: [], access: "public", description: "Show public commands" },
-  { name: "cwl", aliases: [], access: "public", description: "Show CWL rules and info" },
-  { name: "clans", aliases: [], access: "public", description: "Show Nations clans info" },
-  { name: "guide", aliases: [], access: "public", description: "Show member guide" },
+  { name: "cwl", aliases: [], access: "public", description: "Show lazy CWL overview" },
+  { name: "cwlrules", aliases: [], access: "public", description: "Show CWL rules and battle directions" },
+  { name: "clans", aliases: [], access: "public", description: "Show Nations FWA clans and links" },
   { name: "bonus", aliases: [], access: "public", description: "Show CWL bonus rules" },
   { name: "fwa", aliases: [], access: "public", description: "Show FWA basics" },
   { name: "links", aliases: ["base", "bases"], access: "public", description: "Show all FWA base links" },
@@ -25,7 +25,7 @@ const COMMAND_SPECS = [
   { name: "set", aliases: [], access: "admin", description: "Set target value during !editcmd" },
   { name: "confirm", aliases: [], access: "admin", description: "Confirm a pending !newcmd or !editcmd" },
   { name: "cancel", aliases: [], access: "admin", description: "Cancel a pending !newcmd or !editcmd" },
-  { name: "checkweight", aliases: [], access: "admin", description: "Check Master 1 war weight list" },
+  { name: "checkweight", aliases: [], access: "admin", description: "Check CWL clans' members against the war weight list" },
 ];
 
 function buildAliasMap() {
@@ -126,8 +126,8 @@ function createRouter({
       }
       case "help":
       case "cwl":
+      case "cwlrules":
       case "clans":
-      case "guide":
       case "bonus":
       case "fwa":
         return { commandKey: spec.name, reply: texts.getText(spec.name) };

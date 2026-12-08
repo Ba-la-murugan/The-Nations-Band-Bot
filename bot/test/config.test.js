@@ -28,7 +28,7 @@ function validCommands(overrides = {}) {
       help: ["!ping", "!help"],
       cwl: "CWL info",
       clans: "Clans info",
-      guide: "Guide info",
+      cwlrules: "CWL rules info",
       bonus: "Bonus info",
       fwa: "FWA info",
       linksHeader: "Base links:",
@@ -144,9 +144,9 @@ test("validateEnv rejects malformed or non-Postgres DATABASE_URL values", () => 
 test("validateCommandsConfig accepts valid content and catches missing text, bad links, and bad spots", () => {
   assert.doesNotThrow(() => validateCommandsConfig(validCommands()));
 
-  const missingGuide = validCommands();
-  delete missingGuide.responses.guide;
-  assert.throws(() => validateCommandsConfig(missingGuide), /responses\.guide/);
+  const missingRules = validCommands();
+  delete missingRules.responses.cwlrules;
+  assert.throws(() => validateCommandsConfig(missingRules), /responses\.cwlrules/);
 
   const badLink = validCommands();
   badLink.baseLinks[18] = "https://evil.example.com/base";

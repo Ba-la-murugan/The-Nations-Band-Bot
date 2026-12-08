@@ -1,16 +1,17 @@
 {
   "baseLinks": {
-    "18": "https://link.clashofclans.com/en?action=OpenLayout&id=TH18%3AWB%3AAAAAAgAAAAMIFXlpMp2DcHS1uqUMNgA4",
-    "17": "https://link.clashofclans.com/en?action=OpenLayout&id=TH17%3AWB%3AAAAAMwAAAAJvKqSJR0K6j5vKXNzKC0Eo",
-    "16": "https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3AWB%3AAAAAWQAAAAHYhYD8UAx4YzwvwSR5_kYp",
-    "15": "https://link.clashofclans.com/en?action=OpenLayout&id=TH15%3AWB%3AAAAAVAAAAAHixZ2x1n8Q5kcjKac5Ta3R",
-    "14": "https://link.clashofclans.com/en?action=OpenLayout&id=TH14%3AWB%3AAAAAPQAAAAJQFTvvhxVFhpHEctRKa2RJ",
-    "13": "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3AWB%3AAAAANQAAAAJg3K_0TUhkZz6SfZeONbRt",
-    "12": "https://link.clashofclans.com/en?action=OpenLayout&id=TH12%3AWB%3AAAAAAAAAAAMJ-9kz6ATWMmoYhsM5X4Zo",
-    "11": "https://link.clashofclans.com/en?action=OpenLayout&id=TH11%3AWB%3AAAAAJQAAAAKdWWT-kVMWijtjXI3Ieeeu",
-    "10": "https://link.clashofclans.com/en?action=OpenLayout&id=TH10%3AWB%3AAAAASwAAAAHxz3UQ1NJeeTS0DGN61GmR",
-    "9": "https://link.clashofclans.com/en?action=OpenLayout&id=TH9%3AWB%3AAAAANQAAAAJg3suFcORqtzL2m38RiJuD",
-    "8": "https://link.clashofclans.com/en?action=OpenLayout&id=TH8%3AWB%3AAAAAKgAAAAKANkTLQf__hePWp7JBwmVc"
+    "19": "https://link.clashofclans.com/en?action=OpenLayout&id=TH19%3AWB%3AAAAABQAAAAMbhCfmikW4-lDgUONnmkDi",
+    "18": "https://link.clashofclans.com/en?action=OpenLayout&id=TH18%3AWB%3AAAAAAwAAAAMqzlRmEZDD0YpCE3g47uMk",
+    "17": "https://link.clashofclans.com/en?action=OpenLayout&id=TH17%3AWB%3AAAAABAAAAAMqRqGvGgu_ppkIZm-tBJZn",
+    "16": "https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3AWB%3AAAAAVAAAAAIHpA4lM1w_kUoX0OHRJ1NC",
+    "15": "https://link.clashofclans.com/en?action=OpenLayout&id=TH15%3AWB%3AAAAAPQAAAAJ4V-ql1zbBZ0VVaOlgrURI",
+    "14": "https://link.clashofclans.com/en?action=OpenLayout&id=TH14%3AWB%3AAAAANQAAAAKJlAE6AcccDZsA3-IhlIai",
+    "13": "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3AWB%3AAAAAAAAAAAM1xLIlQhtOIIcba-NsMrY0",
+    "12": "https://link.clashofclans.com/en?action=OpenLayout&id=TH12%3AWB%3AAAAAIwAAAALE9Z3i7QnzFSmzNh10v8Pa",
+    "11": "https://link.clashofclans.com/en?action=OpenLayout&id=TH11%3AWB%3AAAAAJQAAAALLCfOeGryyBLwTlyk23Pkt",
+    "10": "https://link.clashofclans.com/en?action=OpenLayout&id=TH10%3AWB%3AAAAASwAAAAIaR8LqwddGghYLGJi87JZw",
+    "9": "https://link.clashofclans.com/en?action=OpenLayout&id=TH9%3AWB%3AAAAACgAAAAL5nMJOt9VUoHhFSCnyVZ54",
+    "8": "https://link.clashofclans.com/en?action=OpenLayout&id=TH8%3AWB%3AAAAAKgAAAAKpMWSTIPjP2MnBTJNiHFOM"
   },
   "leagueSpots": {
     "Master League I": 15,
@@ -25,38 +26,71 @@
       "",
       "  !ping       Check if bot is alive",
       "  !cwlclans   Live CWL clan list and open spots",
-      "  !cwl        The Nations CWL rules and info",
-      "  !clans      The Nations clans overview",
-      "  !guide      Member guide",
-      "  !bonus      CWL bonus rules",
-      "  !fwa        FWA basics",
+      "  !cwl        The Nations lazy CWL overview",
+      "  !cwlrules   General CWL rules and battle directions",
+      "  !clans      The Nations FWA clans and links",
+      "  !bonus      CWL bonus medal rules",
+      "  !fwa        About Farm War Alliance (FWA)",
       "  !links      All FWA base links (also !base, !bases)",
       "  !th<level>  FWA base link for a TH level (e.g. !th15, !th 15)",
       "  !help       Show this list"
     ],
     "cwl": [
-      "The Nations CWL Rules:",
-      "- Use !cwlclans to see open CWL clans and spots.",
-      "- Master 1 clans fill to 15 (excluding leaders and filler accounts); Master 2 & 3 fill to 30.",
-      "- Follow pinned clan instructions after starting CWL."
+      "- Our lazy CWL is completely optional. If you don't want to participate, just stay in the FWA clans to continue with FWA wars only.",
+      "- If you choose to join our lazy CWL, you will play both FWA wars and CWL battles with FWA bases in both. We hop back and forth between our home (FWA) clans and the lazy CWL clans for a week, we will have CWL and FWA at the same time for maximum profit. We will face non-FWA clans in CWL.",
+      "- Use !cwlclans to see list of open CWL clans and spots."
+    ],
+    "cwlrules": [
+      "Rules:",
+      "- You have to be in your CWL clan before the search starts to get into the season roster. Only bases from the season roster can be put into CWL battles so don't join too late.",
+      "- There is no fixed start time, CWL search starts as soon as a clan's spots are full. Please check for open spots in your preferred CWL clan before you join.",
+      "- Once CWL search starts we will not restart it. So complete your FWA requirements and join your cwl clan prior.",
+      "- Return to your FWA clan as soon as CWL search starts. Having and maintaining 50/50 in FWA clans is important.",
+      "- The CWL clans are not meant to stay for long and are set to \"Anyone can join\". Hop in, do your daily attack, return home ASAP to keep our numbers steady and to not miss the next FWA war start.",
+      "- Its wise to get your offensive clan castles filled in your home clans.",
+      "- Only new stars count in CWL.",
+      "- Keep FWA Bases. Do not switch your bases unless otherwise specified in your clan mail to switch (in case of a mismatch (or) blacklist match).",
+      "- Those that do not follow battle directions are ineligible for bonuses. (Use !bonus for info about CWL bonuses)",
+      "",
+      "Battle Directions:",
+      "- Always attack your mirror in CWL.",
+      "- If your mirror was taken by someone else, take back their mirror and inform in the Band chats so you are not excluded from bonus assingments by mistake."
     ],
     "clans": [
-      "The Nations Clans:",
-      "Use !cwlclans during CWL season to view active CWL clans and links."
-    ],
-    "guide": [
-      "The Nations Guide:",
-      "Keep your FWA base active for FWA wars. Use !links or !th<level> to copy an approved base layout."
+      "The Nations FWA Clans:",
+      "- Blast Nation",
+      "   - Clan Link: https://link.clashofclans.com/en/?action=OpenClanProfile&tag=%23QPGPQ0RP",
+      "- Blood Nation",
+      "   - Clan Link: https://link.clashofclans.com/en/?action=OpenClanProfile&tag=%23CYPJC0PJ",
+      "- Metal Nation",
+      "   - Clan Link: https://link.clashofclans.com/en/?action=OpenClanProfile&tag=%23220QRJLLY",
+      "- Storm Nation",
+      "   - Clan Link: https://link.clashofclans.com/en/?action=OpenClanProfile&tag=%23VCGQYJP2",
+      "- The Ice Nation",
+      "   - Clan Link: https://link.clashofclans.com/en/?action=OpenClanProfile&tag=%23C0GCU2CC",
+      "- Zen Nation",
+      "   - Clan Link: https://link.clashofclans.com/en/?action=OpenClanProfile&tag=%23220RPYV8R",
+      "",
+      "Use !fwa for info about Farm War Alliance (FWA)."
     ],
     "bonus": [
-      "CWL Bonus Rules:",
-      "CWL bonus medals are awarded by clan leadership according to alliance rules."
+      "Bonus Medals:",
+      "- If you don't want to compete for bonus medals, you do not need to attack after you get a total of 8 stars.",
+      "- Bonuses will be rewarded to top ranked people that follow battle directions.",
+      "- Bonus medals are normally awarded within 24-48 hours of CWL ending and screenshots will be posted in the band chat rooms so everyone knows who receives them.",
+      "- You do not need to return to CWL clan to earn medals.",
+      "",
+      "Use !cwlrules for general cwl rules and battle directions."
     ],
     "fwa": [
-      "FWA Basics:",
-      "Farm War Alliance (FWA) coordinates sync wars with approved easy-to-clear FWA base designs. Use !links to get your Town Hall layout."
+      "About FWA:",
+      "- Farm War Alliance (FWA) is a group of clans whose primary goal is to match against each other in arranged wars.",
+      "- Our focus is to be able to harvest the free loot generated by the Clash system, easy stars and generous clan XP.",
+      "- We use similar easy-to-3-star layouts. These bases allow for a stress free war experience, with more loot, war stars, and clan XP.",
+      "- For more information, visit: https://farmwaralliance.org"
     ],
-    "linksHeader": "Below are links to FWA approved bases for all TH levels. If you use these designs, please double-check the placement of Spell Towers, X-Bows, Inferno Towers, Firespitters, and Skeleton Traps to ensure accuracy ✅",
+    "linksHeader": "Below are links to FWA approved bases for all TH levels. If you use these designs, please double-check the placement of Spell Towers, X-Bows, Inferno Towers, Firespitters, and Skeleton Traps to ensure accuracy👌🏼",
+    "linksFooter": "Updated November 2026",
     "thSingleFormat": "♻️TH{level} FWA Base👉Copy Layout Link: {link}",
     "thListFormat": "♻️TH{level}👉Copy Layout Link:",
     "invalidTh": "Invalid TH level. Available Town Halls: {range}.\n\nExample: !th15",
