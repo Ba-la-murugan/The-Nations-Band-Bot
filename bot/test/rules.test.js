@@ -25,31 +25,42 @@ function makeMembers(entries) {
   }));
 }
 
-test("calculateSpots matches owner Master 1 example (15 members: 2 leaders, 3 non-TH18 -> 10/15 filled, 5 open)", () => {
+test("calculateSpots counts all non-leaders in ranked clans (30 spots, including Master 1) and applies 15-spot TH filter to Unranked", () => {
   const members = makeMembers([
     ["leader", 18],
-    ["leader", 18],
+    ["coLeader", 18],
     ["member", 17],
     ["admin", 16],
     ["member", 15],
     ...Array.from({ length: 10 }, () => ["member", 18]),
   ]);
 
-  const result = calculateSpots(
+  const m1 = calculateSpots(
     { warLeague: "Master League I", members },
     DEFAULT_LEAGUE_SPOTS,
     18
   );
 
-  assert.equal(result.spots, 15);
-  assert.equal(result.counted, 10);
-  assert.equal(result.filled, 10);
-  assert.equal(result.open, 5);
-  assert.equal(result.isFull, false);
-  assert.equal(result.leagueLabel, "Master 1");
+  assert.equal(m1.spots, 30);
+  assert.equal(m1.counted, 13);
+  assert.equal(m1.filled, 13);
+  assert.equal(m1.open, 17);
+  assert.equal(m1.isFull, false);
+  assert.equal(m1.leagueLabel, "Master 1");
+
+  const unranked = calculateSpots(
+    { warLeague: "Unranked", members },
+    DEFAULT_LEAGUE_SPOTS,
+    18
+  );
+  assert.equal(unranked.spots, 15);
+  assert.equal(unranked.counted, 10);
+  assert.equal(unranked.filled, 10);
+  assert.equal(unranked.open, 5);
+  assert.equal(unranked.isFull, false);
 });
 
-test("calculateSpots excludes Co-Leader, counts lower THs in Master 2/3, caps filled at spots, and respects master1Th=19", () => {
+test("calculateSpots excludes Co-Leader, counts lower THs in Master 2/3, caps overflow, respects !cwlth on Unranked, and applies manual spot overrides", () => {
   // Co-Leader excluded; TH12 counted in Master 2 and Master 3
   const m2Members = makeMembers([
     ["leader", 18],
@@ -78,10 +89,10 @@ test("calculateSpots excludes Co-Leader, counts lower THs in Master 2/3, caps fi
   assert.equal(m3.open, 27);
   assert.equal(m3.leagueLabel, "Master 3");
 
-  // Overflow: 18 counted members in a 15-spot Master 1 clan -> 15/15, 0 open, never negative
+  // Overflow: 18 counted members in a 15-spot Unranked clan -> 15/15, 0 open, never negative
   const overflowMembers = makeMembers(Array.from({ length: 18 }, () => ["member", 18]));
   const overflow = calculateSpots(
-    { warLeague: "Master League I", members: overflowMembers },
+    { warLeague: "Unranked", members: overflowMembers },
     DEFAULT_LEAGUE_SPOTS,
     18
   );
@@ -91,37 +102,47 @@ test("calculateSpots excludes Co-Leader, counts lower THs in Master 2/3, caps fi
   assert.equal(overflow.open, 0);
   assert.equal(overflow.isFull, true);
 
-  // After !cwlth19, only TH19 accounts count in Master 1
-  const th19Clan = {
-    warLeague: "Master League I",
-    members: makeMembers([
-      ["member", 18],
-      ["member", 18],
-      ["member", 19],
-      ["admin", 19],
-      ["coLeader", 19],
-    ]),
-  };
-  assert.equal(getCountedMembers(th19Clan, 19).length, 2);
-  const th19Spots = calculateSpots(th19Clan, DEFAULT_LEAGUE_SPOTS, 19);
-  assert.equal(th19Spots.filled, 2);
-
-  // Unranked clans have 15 max spots, exclude leaders/co-leaders and TH < cwlth
+  // After !cwlth19, Unranked counts only TH >= 19 accounts (excluding leaders/co-leaders)
   const unrankedClan = {
     warLeague: "Unranked",
     members: makeMembers([
       ["leader", 19],
-      ["coLeader", 18],
+      ["coLeader", 19],
       ["member", 18],
       ["member", 19],
-      ["member", 17],
+      ["admin", 19],
     ]),
   };
-  const unrankedSpots = calculateSpots(unrankedClan, DEFAULT_LEAGUE_SPOTS, 18);
+  assert.equal(getCountedMembers(unrankedClan, 19).length, 2);
+  const unrankedSpots = calculateSpots(unrankedClan, DEFAULT_LEAGUE_SPOTS, 19);
   assert.equal(unrankedSpots.spots, 15);
   assert.equal(unrankedSpots.filled, 2);
   assert.equal(unrankedSpots.open, 13);
-  assert.equal(th19Spots.open, 13);
+
+  // Manual website spot override (1..50) applies to any clan; invalid overrides fall back cleanly
+  const overriddenM2 = calculateSpots(
+    { warLeague: "Master League II", members: m2Members },
+    DEFAULT_LEAGUE_SPOTS,
+    18,
+    20
+  );
+  assert.equal(overriddenM2.spots, 20);
+  assert.equal(overriddenM2.filled, 3);
+  assert.equal(overriddenM2.open, 17);
+
+  const overriddenUnranked = calculateSpots(unrankedClan, DEFAULT_LEAGUE_SPOTS, 19, 30);
+  assert.equal(overriddenUnranked.spots, 30);
+  assert.equal(overriddenUnranked.open, 28);
+
+  for (const invalid of [0, -5, 51, 15.5, NaN, "20", null, undefined]) {
+    const fallback = calculateSpots(
+      { warLeague: "Master League II", members: m2Members },
+      DEFAULT_LEAGUE_SPOTS,
+      18,
+      invalid
+    );
+    assert.equal(fallback.spots, 30);
+  }
 });
 
 test("getLeagueSpots uses default 30 for other leagues and protects Object prototype keys", () => {

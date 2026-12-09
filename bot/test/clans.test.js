@@ -411,10 +411,10 @@ test("!cwlstarted and !cwlnotstarted validate targets, update state immediately,
   assert.equal(store.clanStates.get("#2UVCJ890").adminMark, "not_started");
 });
 
-test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting immediately, and refuse non-admins", async () => {
+test("!cwlth<level> and !cwlth <level> validate 8-30, update Unranked counting immediately, and refuse non-admins", async () => {
   let clock = Date.UTC(2026, 10, 5, 10, 0, 0);
   const store = makeFakeStore([
-    { tag: "#2PYLQGRJ", name: "Master One", addedBy: 1001, addedAt: 100 },
+    { tag: "#2PYLQGRJ", name: "Seed Clan", addedBy: 1001, addedAt: 100 },
   ]);
   store.setConfigured(true);
 
@@ -423,10 +423,10 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting i
     async getClan(tag) {
       return {
         tag,
-        name: "Master One",
+        name: "Seed Clan",
         type: "open",
         description: "",
-        warLeague: "Master League I",
+        warLeague: "Unranked",
         members: [
           { tag: "#9PYL01", name: "A", role: "member", townHallLevel: 18 },
           { tag: "#9PYL02", name: "B", role: "member", townHallLevel: 18 },
@@ -479,8 +479,8 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting i
     return replies[0];
   };
 
-  // Default TH18 counts 3/15 filled
-  assert.ok((await sendCmd(2002, "!cwlclans", "c0")).includes("3/15 filled, 12 spots open"));
+  // Default TH18 counts all 5 TH18+ members (5/15 filled, 10 open)
+  assert.ok((await sendCmd(2002, "!cwlclans", "c0")).includes("5/15 filled, 10 spots open"));
 
   // Non-admin is refused and setting stays unset
   assert.equal(
@@ -499,13 +499,17 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Master 1 counting i
   }
   assert.equal(store.settings.has("master1_th"), false);
 
-  // Valid !cwlth19 saves setting and switches Master 1 counting immediately
+  // Valid !cwlth19 saves setting and switches Unranked counting immediately
   assert.equal(
     await sendCmd(1001, "!cwlth19", "ok1"),
     "Master 1 now counts only TH19 accounts."
   );
   assert.equal(store.settings.get("master1_th"), "19");
   assert.ok((await sendCmd(2002, "!cwlclans", "c1")).includes("2/15 filled, 13 spots open"));
+
+  // Website spot override changes capacity in !cwlclans immediately
+  store.listClanSpotOverrides = async () => ({ "#2PYLQGRJ": 25 });
+  assert.ok((await sendCmd(2002, "!cwlclans", "c2")).includes("2/25 filled, 23 spots open"));
 
   // Space form ";cwlth 18" switches back cleanly; DB outage handled gracefully
   assert.equal(

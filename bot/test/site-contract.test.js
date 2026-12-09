@@ -45,8 +45,9 @@ const sampleCommands = {
     17: "https://link.clashofclans.com/en?action=OpenLayout&id=TH17",
   },
   leagueSpots: {
-    "Master League I": 15,
+    "Master League I": 30,
     "Crystal League I": 30,
+    Unranked: 15,
   },
 };
 
@@ -119,6 +120,7 @@ test("watcher writes evaluated CWL board snapshot and clears board when clan lis
     listClans: async () => clans,
     getClanStatesForMonth: async () => [],
     getSetting: async () => "18",
+    listClanSpotOverrides: async () => ({ "#2PP": 20 }),
     replaceBoard: async (entries, ts) => {
       boardWrites.push({ entries, ts });
     },
@@ -151,7 +153,7 @@ test("watcher writes evaluated CWL board snapshot and clears board when clan lis
   assert.equal(boardWrites[0].entries.length, 1);
   assert.equal(boardWrites[0].entries[0].tag, "#2PP");
   assert.equal(boardWrites[0].entries[0].filled, 1);
-  assert.equal(boardWrites[0].entries[0].spots, 15);
+  assert.equal(boardWrites[0].entries[0].spots, 20);
   assert.equal(boardWrites[0].entries[0].state, "Open");
 
   // Empty clan list clears the board
@@ -264,8 +266,16 @@ test(
       const sitePool = new Pool({ connectionString: siteUrl.toString() });
 
       try {
-        // Allowed reads on all 6 website-facing tables
-        for (const tbl of ["settings", "texts", "board", "text_defaults", "command_names", "commands"]) {
+        // Allowed reads on all 7 website-facing tables
+        for (const tbl of [
+          "settings",
+          "texts",
+          "board",
+          "text_defaults",
+          "command_names",
+          "commands",
+          "clan_spot_overrides",
+        ]) {
           await sitePool.query(`SELECT count(*) FROM bot.${tbl}`);
         }
 
@@ -280,6 +290,35 @@ test(
           "INSERT INTO bot.commands (name, value, updated_by, updated_at) VALUES ('site_test_cmd', 'Hello from site', 'leader_abc', now()) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value"
         );
         await sitePool.query("DELETE FROM bot.commands WHERE name = 'site_test_cmd'");
+
+        // Allowed write/update/delete on bot.clan_spot_overrides + CHECK constraint enforcement
+        await sitePool.query(
+          "INSERT INTO bot.clan_spot_overrides (tag, spots, updated_by, updated_at) VALUES ('#2PYLQGRJ', 25, 'leader_abc', now()) ON CONFLICT (tag) DO UPDATE SET spots = EXCLUDED.spots"
+        );
+        const overrides = await store.listClanSpotOverrides();
+        assert.equal(overrides["#2PYLQGRJ"], 25);
+        await assert.rejects(
+          () =>
+            sitePool.query(
+              "INSERT INTO bot.clan_spot_overrides (tag, spots, updated_by, updated_at) VALUES ('#2PYLQGRJ', 0, 'leader_abc', now()) ON CONFLICT (tag) DO UPDATE SET spots = EXCLUDED.spots"
+            ),
+          /check constraint/i
+        );
+        await assert.rejects(
+          () =>
+            sitePool.query(
+              "INSERT INTO bot.clan_spot_overrides (tag, spots, updated_by, updated_at) VALUES ('#2PYLQGRJ', 51, 'leader_abc', now()) ON CONFLICT (tag) DO UPDATE SET spots = EXCLUDED.spots"
+            ),
+          /check constraint/i
+        );
+        await assert.rejects(
+          () =>
+            sitePool.query(
+              "INSERT INTO bot.clan_spot_overrides (tag, spots, updated_by, updated_at) VALUES ('BADTAG', 20, 'leader_abc', now())"
+            ),
+          /check constraint/i
+        );
+        await sitePool.query("DELETE FROM bot.clan_spot_overrides WHERE tag = '#2PYLQGRJ'");
 
         // Negative authz: forbidden writes on read-only website tables
         await assert.rejects(

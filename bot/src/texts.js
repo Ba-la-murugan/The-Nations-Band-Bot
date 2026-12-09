@@ -249,9 +249,13 @@ function createTexts(commandsData, deps = {}) {
     const lineFormat = getTemplate("thListFormat");
 
     const lines = [header, ""];
-    for (const level of levels) {
+    for (let i = 0; i < levels.length; i += 1) {
+      const level = levels[i];
       lines.push(lineFormat.replaceAll("{level}", String(level)));
       lines.push(linksMap.get(level));
+      if (i < levels.length - 1) {
+        lines.push("");
+      }
     }
     const footer = getTemplate("linksFooter");
     if (footer) {

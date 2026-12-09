@@ -716,6 +716,22 @@ function createStore(deps = {}) {
     }));
   }
 
+  async function listClanSpotOverrides() {
+    const rows = await query(
+      "SELECT tag, spots FROM bot.clan_spot_overrides ORDER BY tag ASC",
+      []
+    );
+    const result = Object.create(null);
+    for (const row of rows) {
+      const tag = typeof row.tag === "string" ? row.tag : "";
+      const spots = Number(row.spots);
+      if (CLAN_TAG_RE.test(tag) && Number.isInteger(spots) && spots >= 1 && spots <= 50) {
+        result[tag] = spots;
+      }
+    }
+    return result;
+  }
+
   async function upsertCommand(name, value, adminUserNo, nowMs = nowFn(), changeKind = "set_command") {
     if (typeof name !== "string" || !/^[a-z0-9_]{1,32}$/.test(name)) {
       throw new TypeError("Invalid command name.");
@@ -885,6 +901,7 @@ function createStore(deps = {}) {
     syncTextDefaults,
     syncCommandNames,
     listCommands,
+    listClanSpotOverrides,
     upsertCommand,
     renameCommand,
     getSession,

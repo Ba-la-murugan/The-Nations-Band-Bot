@@ -417,8 +417,9 @@ function createClansHandler(deps = {}) {
     const ordered = sortClansForDisplay(listedClans, getLeagueForTag);
     const cwlMonth = getCwlMonth(nowFn());
     const hasGetStates = typeof store.getClanStatesForMonth === "function";
+    const hasSpotOverrides = typeof store.listClanSpotOverrides === "function";
 
-    const [master1Th, statesResult] = await Promise.all([
+    const [master1Th, statesResult, spotOverrides] = await Promise.all([
       getMaster1Th(),
       hasGetStates
         ? store.getClanStatesForMonth(cwlMonth).then(
@@ -426,6 +427,15 @@ function createClansHandler(deps = {}) {
             (err) => ({ ok: false, err })
           )
         : Promise.resolve({ ok: true, states: [] }),
+      hasSpotOverrides
+        ? store.listClanSpotOverrides().catch((err) => {
+            logger.warn(
+              "Failed to load clan spot overrides; using league defaults:",
+              err && err.message ? err.message : String(err)
+            );
+            return Object.create(null);
+          })
+        : Promise.resolve(Object.create(null)),
     ]);
 
     if (!statesResult.ok) {
@@ -468,7 +478,11 @@ function createClansHandler(deps = {}) {
         oldestFetchedAt = cached.fetchedAt;
       }
 
-      const spotsInfo = calculateSpots(cached.clan, leagueSpots, master1Th);
+      const spotsOverride =
+        spotOverrides && Object.prototype.hasOwnProperty.call(spotOverrides, listed.tag)
+          ? spotOverrides[listed.tag]
+          : null;
+      const spotsInfo = calculateSpots(cached.clan, leagueSpots, master1Th, spotsOverride);
       const state = evaluateClanState(cached.clan, spotsInfo, {
         cwlGroup: cached.cwlGroup || null,
         cwlMonth,

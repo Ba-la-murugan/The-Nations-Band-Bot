@@ -52,14 +52,19 @@ function formatLeagueLabel(warLeague) {
     : trimmed;
 }
 
+const MIN_SPOTS_OVERRIDE = 1;
+const MAX_SPOTS_OVERRIDE = 50;
+
+function isValidSpotsOverride(value) {
+  return Number.isInteger(value) && value >= MIN_SPOTS_OVERRIDE && value <= MAX_SPOTS_OVERRIDE;
+}
+
 function getCountedMembers(clanData, master1Th = DEFAULT_MASTER1_TH) {
   if (!clanData || !Array.isArray(clanData.members)) return [];
-  const isMaster1 = clanData.warLeague === MASTER_LEAGUE_1;
   const isUnranked = !clanData.warLeague || clanData.warLeague === UNRANKED_LEAGUE;
 
   return clanData.members.filter((member) => {
     if (!member || isLeadershipRole(member.role)) return false;
-    if (isMaster1 && member.townHallLevel !== master1Th) return false;
     if (isUnranked && (typeof member.townHallLevel !== "number" || member.townHallLevel < master1Th)) {
       return false;
     }
@@ -67,9 +72,16 @@ function getCountedMembers(clanData, master1Th = DEFAULT_MASTER1_TH) {
   });
 }
 
-function calculateSpots(clanData, leagueSpots = {}, master1Th = DEFAULT_MASTER1_TH) {
+function calculateSpots(
+  clanData,
+  leagueSpots = {},
+  master1Th = DEFAULT_MASTER1_TH,
+  spotsOverride = null
+) {
   const warLeague = clanData && typeof clanData.warLeague === "string" ? clanData.warLeague : "";
-  const spots = getLeagueSpots(warLeague, leagueSpots);
+  const spots = isValidSpotsOverride(spotsOverride)
+    ? spotsOverride
+    : getLeagueSpots(warLeague, leagueSpots);
   const counted = getCountedMembers(clanData, master1Th).length;
   const filled = Math.min(counted, spots);
   const open = Math.max(0, spots - filled);

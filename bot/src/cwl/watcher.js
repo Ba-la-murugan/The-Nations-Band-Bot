@@ -201,7 +201,8 @@ function createWatcher(deps = {}) {
       }
 
       const hasGetStates = typeof store.getClanStatesForMonth === "function";
-      const [master1Th, statesResult] = await Promise.all([
+      const hasSpotOverrides = typeof store.listClanSpotOverrides === "function";
+      const [master1Th, statesResult, spotOverrides] = await Promise.all([
         getMaster1Th(),
         hasGetStates
           ? store.getClanStatesForMonth(cwlMonth).then(
@@ -209,6 +210,15 @@ function createWatcher(deps = {}) {
               () => ({ ok: false, states: [] })
             )
           : Promise.resolve({ ok: true, states: [] }),
+        hasSpotOverrides
+          ? store.listClanSpotOverrides().catch((err) => {
+              logger.warn(
+                "Failed to load clan spot overrides; using league defaults:",
+                err && err.message ? err.message : String(err)
+              );
+              return Object.create(null);
+            })
+          : Promise.resolve(Object.create(null)),
       ]);
       if (!statesResult.ok) {
         // Skip refresh silently when DB is unreachable (SPECS S8).
@@ -274,7 +284,11 @@ function createWatcher(deps = {}) {
         }
 
         if (clanData) {
-          const spotsInfo = calculateSpots(clanData, leagueSpots, master1Th);
+          const spotsOverride =
+            spotOverrides && Object.prototype.hasOwnProperty.call(spotOverrides, listed.tag)
+              ? spotOverrides[listed.tag]
+              : null;
+          const spotsInfo = calculateSpots(clanData, leagueSpots, master1Th, spotsOverride);
           let currentState = stateByTag.get(listed.tag) || null;
           const alreadyLocked = Boolean(currentState && currentState.lockedAt > 0);
 

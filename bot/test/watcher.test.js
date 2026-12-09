@@ -155,7 +155,7 @@ test("!cwlclans orders by league, enforces link-only-for-Open, renders CWL game 
           name: "Clan Full",
           type: "open",
           warLeague: "Master League I",
-          members: makeMembers(15, 18),
+          members: makeMembers(30, 18),
         },
         cwlGroup: null,
       },
@@ -255,7 +255,7 @@ test("!cwlclans orders by league, enforces link-only-for-Open, renders CWL game 
   assert.equal(lines[0], "Nations CWL clans:");
   assert.equal(
     lines[1],
-    "1. Very Long Clan Name With Injection That (Master 1): Open, 10/15 filled, 5 spots open"
+    "1. Very Long Clan Name With Injection That (Master 1): Open, 10/30 filled, 20 spots open"
   );
   assert.equal(lines[2], "https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ");
   assert.equal(lines[3], "2. Clan Full (Master 1): Full");
@@ -332,7 +332,7 @@ test("createApp wires !cwlclans and watcher timer lifecycle cleanly", async () =
       (_c, text) => replies.push(text)
     );
     assert.equal(replies.length, 1);
-    assert.ok(replies[0].includes("1. Alpha (Master 1): Open, 12/15 filled, 3 spots open"));
+    assert.ok(replies[0].includes("1. Alpha (Master 1): Open, 12/30 filled, 18 spots open"));
   } finally {
     await app.stop();
   }
@@ -388,7 +388,7 @@ test("watcher locks full clans idempotently across restarts and expires locks af
         tag,
         name: "Clan Lock",
         type: "open",
-        warLeague: "Master League I",
+        warLeague: "Unranked",
         members: makeMembers(memberCount, 18),
       };
     },
@@ -431,14 +431,14 @@ test("watcher locks full clans idempotently across restarts and expires locks af
     getCachedClan: watcher2.getCachedClan,
   });
   const replyNov5 = await clansHandler2.handleCwlClans();
-  assert.ok(replyNov5.includes("1. Clan Lock (Master 1): Full"));
+  assert.ok(replyNov5.includes("1. Clan Lock (Unranked): Full"));
   assert.equal(replyNov5.includes("OpenClanProfile"), false);
 
   // Advance to Nov 27 -> CWL month rolls to "2026-12", old November lock no longer applies
   clock = Date.UTC(2026, 10, 27, 10, 0, 0);
   await watcher2.refreshOnce();
   const replyNov27 = await clansHandler2.handleCwlClans();
-  assert.ok(replyNov27.includes("1. Clan Lock (Master 1): Open, 3/15 filled, 12 spots open"));
+  assert.ok(replyNov27.includes("1. Clan Lock (Unranked): Open, 3/15 filled, 12 spots open"));
 
   // Over 60 days after November ends (Jan 30, 2027), watcher prunes "2026-11" rows
   clock = Date.UTC(2027, 0, 30, 10, 0, 0);
@@ -500,7 +500,7 @@ test("watcher posts clan-is-full alert once per clan per CWL month across restar
         name: tag === "#2PYLQGRJ" ? "Alpha\nLine" : "Beta Started",
         type: "open",
         description: tag === "#2UVCJ890" ? "Nations CWL started!" : "Open for CWL",
-        warLeague: "Master League I",
+        warLeague: "Unranked",
         members: makeMembers(15, 18),
       };
     },
@@ -540,7 +540,7 @@ test("watcher posts clan-is-full alert once per clan per CWL month across restar
   assert.equal(sentAlerts.length, 1);
   assert.deepEqual(sentAlerts[0], {
     ch: "C-alerts",
-    msg: "Alpha Line (Master 1) is full: 15/15. Time to close it and start CWL.",
+    msg: "Alpha Line (Unranked) is full: 15/15. Time to close it and start CWL.",
   });
 
   // Restart with the same store posts nothing more in the same CWL month
@@ -564,7 +564,7 @@ test("watcher posts clan-is-full alert once per clan per CWL month across restar
   assert.equal(sentAlerts.length, 2);
   assert.equal(
     sentAlerts[1].msg,
-    "Alpha Line (Master 1) is full: 15/15. Time to close it and start CWL."
+    "Alpha Line (Unranked) is full: 15/15. Time to close it and start CWL."
   );
 });
 
@@ -617,7 +617,7 @@ test("watcher retries disconnected alert chat up to 10 minutes and logs missed a
         name: tag === "#2PYLQGRJ" ? "Retry Clan" : "Timeout Clan",
         type: "open",
         description: "",
-        warLeague: "Master League I",
+        warLeague: "Unranked",
         members: makeMembers(15, 18),
       };
     },
@@ -705,7 +705,7 @@ test("watcher retries alert when sendAlert returns false and marks sent once acc
           name: "Retry Clan",
           type: "open",
           description: "",
-          warLeague: "Master League I",
+          warLeague: "Unranked",
           members: makeMembers(15, 18),
         };
       },
@@ -782,7 +782,7 @@ test("watcher preserves last known master1Th on transient DB getSetting failure"
           name: "Master One",
           type: "open",
           description: "",
-          warLeague: "Master League I",
+          warLeague: "Unranked",
           members: makeMembers(memberCount, 19),
         };
       },
