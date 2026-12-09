@@ -16,13 +16,13 @@ The bot runs two ways: a local Docker stack on your PC for development and live 
 
 ## 2. Local stack on your PC
 
-The `compose.yaml` at the repository root defines three services:
+The `compose.yaml` at the repository root defines a self-contained project (`name: nations-band-bot`) with three services, one persistent database volume (`db-data`), and an internal CDP network (`browser-net`). Keep the project name and `db-data` volume name stable so containers and local data are reused rather than orphaned.
 
 | Service | Image / build | Notes |
 |---|---|---|
-| `db` | `postgres:17` | Published on `127.0.0.1:5432` only (never the network) |
-| `browser` | `chromedp/headless-shell:159.0.8154.34` | `--init`, `shm_size: 256mb`, `mem_limit: 1024m`, **no published ports** |
-| `bot` | `bot/Dockerfile` | `PORT=8080`, no published ports, waits for a healthy database |
+| `db` | `postgres:17` | Published on `127.0.0.1:5433` only (avoids clashes with projects on `5432`, never exposed to the network); mounts `./bot/db` read-only for `just db-setup`; local default password `local-dev-only` (override with `POSTGRES_PASSWORD`) |
+| `browser` | `chromedp/headless-shell:159.0.8154.34` | Pinned exact version (never `:latest`); multi-process headless Chromium with `init: true`, `shm_size: 256mb`, `mem_limit: 1024m`, `no-new-privileges:true`, **no published ports** (built-in entrypoint runs `headless-shell` on `9223` + `socat` on `9222`) |
+| `bot` | `bot/Dockerfile` | Reads `bot/.env`, sets container-internal `PORT=8080`, `BROWSER_URL=http://browser:9222`, and `DATABASE_URL=...db:5432/nations` (unaffected by host-shell `DATABASE_URL`), **no published ports**, waits for healthy `db` and started `browser` |
 
 Create `bot/.env` first (the bot service reads it with `env_file`):
 
@@ -35,23 +35,30 @@ Fill in at least:
 ```text
 BAND_TRANSPORT=puppeteer
 BOT_USER_NO=<the bot account's numeric BAND user number>
-CHANNEL_IDS=C-<chat one>,C-<chat two>
+CHANNEL_IDS=*
 BROWSER_URL=http://browser:9222
 SESSION_ENCRYPTION_KEY=<a long random string, 16+ chars>
 DATABASE_URL=postgres://nations_bot:local-dev-only@db:5432/nations
 ```
 
-Then use the recipes:
+Then use the `justfile` recipes (every recipe pins `--project-name nations-band-bot`, connects to local Postgres on `127.0.0.1:5433/nations`, and isolates tests onto `127.0.0.1:5433/nations_test`):
 
-```powershell
-just db-setup   # create schema bot, the local website role, migrations, and grants
-just up         # start the whole stack in the background (builds only a missing image)
-just dev        # run the bot with the database and browser, with attached logs
-just build      # build the images on purpose
-just rebuild    # rebuild the images and restart the stack on them
-just logs       # follow the container logs
-just down       # stop the local stack, keeping images and the database volume
-```
+| Recipe | What it does |
+|---|---|
+| `just db` | Start the local Postgres container and wait until it is healthy |
+| `just db-setup` | Create schema `bot`, the local website role, run SQL migrations, and apply least-privilege grants (`bot/db/site-user.sql`) |
+| `just up` | Start the local stack in the background (rebuilds only a missing image) |
+| `just dev` | Run the bot with the database and browser, with attached logs |
+| `just build` | Build this project's images explicitly without restarting containers |
+| `just rebuild` | Rebuild the images and restart the stack on the fresh image |
+| `just down` | Stop this project's containers and networks while keeping images and `db-data` |
+| `just logs` | Follow the container logs |
+| `just login` | Capture fresh BAND cookies from Brave (`dev-secrets/fetch-secrets.js`), import them into local Postgres, and recreate the bot container |
+| `just save-session` | Import an already-captured `dev-secrets/band-session.json` into local Postgres and recreate the bot container |
+| `just push-session <host> <container>` | Stream local `dev-secrets/band-session.json` over SSH stdin straight into the VPS bot container (no cookie file written to VPS disk) and restart it |
+| `just lint` | Run the static security invariant check (`npm --prefix bot run lint:security`, no DB needed) |
+| `just test-unit` | Run unit tests that need no database (Postgres tests are skipped) |
+| `just test` | Run the full test suite against the isolated local `nations_test` database (never overwrites your live `bot.band_session`) |
 
 Without `just`, the same steps are `docker compose --project-name nations-band-bot up -d --wait db`, the SQL in the `db-setup` recipe, then `docker compose --project-name nations-band-bot up -d` (or `... up bot` for attached logs). The fixed project name keeps every container, network and the database volume under `nations-band-bot`, and plain startup never rebuilds an image that already exists.
 
@@ -91,7 +98,7 @@ The script prints the number of cookies and storage items it saved, and the impo
 
 ```powershell
 $env:SESSION_ENCRYPTION_KEY = "<the same key as bot/.env>"
-$env:DATABASE_URL = "postgres://nations_bot:...@127.0.0.1:5432/nations"
+$env:DATABASE_URL = "postgres://nations_bot:...@127.0.0.1:5433/nations"
 node bot\scripts\save-session.js dev-secrets\band-session.json
 ```
 

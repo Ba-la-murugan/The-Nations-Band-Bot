@@ -1,16 +1,4 @@
-# Local PC development stack (PLAN R23, NFR-08, NA-06, ROADMAP T-P1-13).
-#   just db-setup   create the local schema, website test role, migrations, and grants
-#   just dev        build and run the bot with the shared browser and database
-# Nothing here is reachable from the network: no published bot or browser ports (P4, T21).
-
 name: nations-band-bot
-# This project name scopes every resource below:
-#   containers  nations-band-bot-<service>      (db, browser, bot)
-#   image       nations-band-bot-bot            (Compose default for the built service)
-#   networks    nations-band-bot_default, nations-band-bot_browser-net
-#   volume      nations-band-bot_db-data
-# Keep the name and the volume keys stable: renaming them would orphan running
-# containers and the existing database data instead of reusing them.
 
 services:
   db:
@@ -18,14 +6,11 @@ services:
     environment:
       POSTGRES_DB: nations
       POSTGRES_USER: nations_bot
-      # Local-only password; override with a value in your shell if you prefer.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
     ports:
-      # Bound to localhost only on 5433 so it never clashes with other projects on 5432.
       - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
-      # SQL helpers for "just db-setup" (not run automatically on first boot).
       - ./bot/db:/sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nations_bot -d nations"]
@@ -33,9 +18,6 @@ services:
       timeout: 5s
       retries: 10
 
-  # Shared chrome-headless-shell: multi-process, never --single-process (SECURITY T21).
-  # Pinned exact version, never :latest (SECURITY T16).
-  # Uses the image's built-in entrypoint (headless-shell on 9223 + socat proxy on 9222).
   browser:
     image: chromedp/headless-shell:159.0.8154.34
     init: true
@@ -53,7 +35,6 @@ services:
       - ./bot/.env
     environment:
       PORT: 8080
-      # Container-internal addresses (not affected by host-shell DATABASE_URL for local scripts).
       BROWSER_URL: http://browser:9222
       DATABASE_URL: postgres://nations_bot:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/nations
     depends_on:
@@ -71,5 +52,4 @@ volumes:
   db-data:
 
 networks:
-  # Internal Docker network for the CDP endpoint; no ports are ever published.
   browser-net:
