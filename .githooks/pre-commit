@@ -1,0 +1,31 @@
+#!/usr/bin/env sh
+set -eu
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
+if [ -z "$staged" ]; then
+  exit 0
+fi
+
+# 1. Block secret-bearing files from ever being committed.
+for file in $staged; do
+  case "$file" in
+    .env|*/.env|.env.*|*/.env.*|dev-secrets/*|secrets-reference/*|*.pem|*.key|*band-session.json)
+      case "$file" in
+        *.env.example) ;;
+        *)
+          echo "[pre-commit] Blocked secret file from commit: $file" >&2
+          exit 1
+          ;;
+      esac
+      ;;
+  esac
+done
+
+# 2. Run static security invariant checks (~0.2s).
+npm --prefix bot run lint:security
+
+# 3. Validate commands.json if it was modified in this commit.
+if printf '%s\n' "$staged" | grep -qx 'bot/content/commands.json'; then
+  node -e "const c = require('./bot/src/config'); c.validateCommandsConfig(c.loadCommandsFile()); console.log('commands.json validated.');"
+fi
