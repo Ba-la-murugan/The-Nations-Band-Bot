@@ -22,9 +22,10 @@ const COMMAND_SPECS = [
   { name: "cwlth", aliases: [], access: "admin", description: "Set Master 1 & Unranked min Town Hall level" },
   { name: "newcmd", aliases: [], access: "admin", description: "Create a new custom command (with preview)" },
   { name: "editcmd", aliases: [], access: "admin", description: "Edit an existing command interactively" },
+  { name: "setadmin", aliases: [], access: "admin", description: "Grant admin access to a mentioned user (with !confirm)" },
   { name: "set", aliases: [], access: "admin", description: "Set target value during !editcmd" },
-  { name: "confirm", aliases: [], access: "admin", description: "Confirm a pending !newcmd or !editcmd" },
-  { name: "cancel", aliases: [], access: "admin", description: "Cancel a pending !newcmd or !editcmd" },
+  { name: "confirm", aliases: [], access: "admin", description: "Confirm a pending !newcmd, !editcmd, or !setadmin" },
+  { name: "cancel", aliases: [], access: "admin", description: "Cancel a pending !newcmd, !editcmd, or !setadmin" },
   { name: "checkweight", aliases: [], access: "admin", description: "Check CWL clans' members against the war weight list" },
 ];
 

@@ -295,8 +295,18 @@ function createStore(deps = {}) {
         }
         try {
           await client.query("BEGIN");
-          await client.query(sql);
-          await client.query("INSERT INTO bot.schema_migrations (filename) VALUES ($1)", [file]);
+          await client.query("SELECT pg_advisory_xact_lock(4928173)");
+          const check = await client.query(
+            "SELECT 1 FROM bot.schema_migrations WHERE filename = $1",
+            [file]
+          );
+          if (check.rows.length === 0) {
+            await client.query(sql);
+            await client.query(
+              "INSERT INTO bot.schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING",
+              [file]
+            );
+          }
           await client.query("COMMIT");
         } catch (err) {
           try {
@@ -732,6 +742,38 @@ function createStore(deps = {}) {
     return result;
   }
 
+  async function listAdmins() {
+    const rows = await query("SELECT user_no FROM bot.admins ORDER BY user_no ASC", []);
+    const out = [];
+    for (const row of rows) {
+      const num = Number(row.user_no);
+      if (Number.isSafeInteger(num) && num > 0) {
+        out.push(num);
+      }
+    }
+    return out;
+  }
+
+  async function addAdmin(targetUserNo, adminUserNo, nowMs = nowFn()) {
+    assertPositiveAdmin(targetUserNo);
+    assertPositiveAdmin(adminUserNo);
+    const ts = assertTimestamp(nowMs);
+    await batch([
+      {
+        sql: [
+          "INSERT INTO bot.admins (user_no, added_by, added_at)",
+          "VALUES ($1, $2, $3)",
+          "ON CONFLICT (user_no) DO NOTHING",
+        ].join(" "),
+        params: [targetUserNo, adminUserNo, toDbTime(ts)],
+      },
+      {
+        sql: "INSERT INTO bot.changes (changed_at, admin_user_no, kind, target) VALUES ($1, $2, $3, $4)",
+        params: [toDbTime(ts), adminUserNo, "add_admin", String(targetUserNo)],
+      },
+    ]);
+  }
+
   async function upsertCommand(name, value, adminUserNo, nowMs = nowFn(), changeKind = "set_command") {
     if (typeof name !== "string" || !/^[a-z0-9_]{1,32}$/.test(name)) {
       throw new TypeError("Invalid command name.");
@@ -902,6 +944,8 @@ function createStore(deps = {}) {
     syncCommandNames,
     listCommands,
     listClanSpotOverrides,
+    listAdmins,
+    addAdmin,
     upsertCommand,
     renameCommand,
     getSession,

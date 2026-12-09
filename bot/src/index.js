@@ -37,6 +37,8 @@ function createApp(deps = {}) {
   const commandWizard = createCommandWizard({
     store,
     texts,
+    permissions,
+    botUserNo: config.BOT_USER_NO,
     reservedNames: reservedCommandNames,
     logger,
     now: nowFn,
@@ -131,6 +133,7 @@ function createApp(deps = {}) {
       cwlth: clansHandler.handleCwlTh,
       newcmd: commandWizard.handleNewCmd,
       editcmd: commandWizard.handleEditCmd,
+      setadmin: commandWizard.handleSetAdmin,
       set: commandWizard.handleSet,
       confirm: commandWizard.handleConfirm,
       cancel: commandWizard.handleCancel,
@@ -152,7 +155,7 @@ function createApp(deps = {}) {
   let stopped = false;
 
   async function refreshContentFromStore() {
-    if (!store.isConfigured()) return { texts: 0, commands: 0 };
+    if (!store.isConfigured()) return { texts: 0, commands: 0, admins: 0 };
     const savedTexts = await store.listTexts();
     const loadedTexts = texts.loadSavedOverrides(savedTexts, { replace: true });
     let loadedCommands = 0;
@@ -160,7 +163,12 @@ function createApp(deps = {}) {
       const savedCommands = await store.listCommands();
       loadedCommands = texts.loadCustomCommands(savedCommands, { replace: true });
     }
-    return { texts: loadedTexts, commands: loadedCommands };
+    let loadedAdmins = 0;
+    if (typeof store.listAdmins === "function") {
+      const savedAdmins = await store.listAdmins();
+      loadedAdmins = permissions.loadDynamicAdmins(savedAdmins, { replace: true });
+    }
+    return { texts: loadedTexts, commands: loadedCommands, admins: loadedAdmins };
   }
 
   async function syncStoreFromStartup() {

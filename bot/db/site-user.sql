@@ -13,6 +13,6 @@ GRANT SELECT ON bot.settings, bot.texts, bot.board, bot.text_defaults, bot.comma
 GRANT INSERT, UPDATE, DELETE ON bot.texts, bot.commands, bot.clan_spot_overrides TO nations_site;
 
 -- Keep the boundaries explicit even if rights were granted by hand earlier.
-REVOKE ALL ON bot.clans, bot.clan_state, bot.changes, bot.schema_migrations, bot.band_session FROM nations_site;
+REVOKE ALL ON bot.clans, bot.clan_state, bot.changes, bot.schema_migrations, bot.band_session, bot.admins FROM nations_site;
 REVOKE INSERT, UPDATE, DELETE ON bot.settings, bot.board, bot.text_defaults, bot.command_names FROM nations_site;
 REVOKE CREATE ON SCHEMA bot FROM nations_site;

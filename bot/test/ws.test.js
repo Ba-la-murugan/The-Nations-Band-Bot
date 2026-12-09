@@ -151,6 +151,7 @@ test("protocol.decode parses current (93001) and legacy (band/29001) chat frames
     userNo: 424242,
     msgTid: 123456789,
     mentionMarkup: "<band:mention uno=1/>",
+    mentionUserNos: [1],
   });
 
   const legacy = protocol.decode(
@@ -168,6 +169,7 @@ test("protocol.decode parses current (93001) and legacy (band/29001) chat frames
     userNo: 77,
     msgTid: 99,
     mentionMarkup: null,
+    mentionUserNos: [],
   });
 });
 

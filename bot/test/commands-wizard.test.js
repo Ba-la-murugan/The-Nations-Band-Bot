@@ -5,6 +5,7 @@ const { createTexts } = require("../src/texts");
 const { createRouter, COMMAND_SPECS } = require("../src/router");
 const { createPermissions } = require("../src/permissions");
 const { createCommandWizard, WIZARD_TTL_MS } = require("../src/commands-wizard");
+const protocol = require("../src/ws/protocol");
 
 const silentLogger = {
   setLevel() {},
@@ -38,6 +39,7 @@ function makeHarness(clockRef = { now: 1000000 }) {
   const savedCommands = [];
   const renamedCommands = [];
   const savedTexts = [];
+  const addedAdmins = [];
   const store = {
     isConfigured: () => true,
     upsertCommand: async (name, value, adminUserNo) => {
@@ -49,7 +51,11 @@ function makeHarness(clockRef = { now: 1000000 }) {
     setText: async (name, value, adminUserNo) => {
       savedTexts.push({ name, value, adminUserNo });
     },
+    addAdmin: async (targetUserNo, adminUserNo) => {
+      addedAdmins.push({ targetUserNo, adminUserNo });
+    },
   };
+  const permissions = createPermissions([99, 100]);
   const texts = createTexts(sampleCommands, { store, logger: silentLogger, now: () => clockRef.now });
   const reserved = new Set();
   for (const spec of COMMAND_SPECS) {
@@ -59,35 +65,38 @@ function makeHarness(clockRef = { now: 1000000 }) {
   const wizard = createCommandWizard({
     store,
     texts,
+    permissions,
+    botUserNo: 1,
     reservedNames: reserved,
     logger: silentLogger,
     now: () => clockRef.now,
   });
   const router = createRouter({
     botUserNo: 1,
-    permissions: createPermissions([99, 100]),
+    permissions,
     texts,
     logger: silentLogger,
     tryHandleWizardNumeric: wizard.tryHandleNumericReply,
     handlers: {
       newcmd: wizard.handleNewCmd,
       editcmd: wizard.handleEditCmd,
+      setadmin: wizard.handleSetAdmin,
       set: wizard.handleSet,
       confirm: wizard.handleConfirm,
       cancel: wizard.handleCancel,
     },
   });
 
-  async function send(text, userNo = 99, channelId = "C-main") {
+  async function send(text, userNo = 99, channelId = "C-main", extra = {}) {
     const replies = [];
     await router.handleMessage(
-      { type: "chat", channelId, userNo, text },
+      { type: "chat", channelId, userNo, text, ...extra },
       (_ch, reply) => replies.push(reply)
     );
     return replies[0] || null;
   }
 
-  return { send, store, texts, savedCommands, renamedCommands, savedTexts };
+  return { send, store, texts, permissions, savedCommands, renamedCommands, savedTexts, addedAdmins };
 }
 
 test("!newcmd previews, saves on !confirm, blocks built-ins/duplicates, and !cancel aborts", async () => {
@@ -200,4 +209,78 @@ test("!editcmd rename handles a command deleted externally before !confirm", asy
   const reply = await h.send("!confirm");
   assert.match(reply, /no longer exists/i);
   assert.equal(h.texts.getCustomCommand("renamed"), null);
+});
+
+test("protocol.decode extracts deduplicated positive mentionUserNos from mentionUserNoList and extras.mention", () => {
+  const frame = JSON.stringify({
+    cmd: 93001,
+    bdy: {
+      ct: "C-abc",
+      uno: 99,
+      msg: "!setadmin @Leader",
+      mentionUserNoList: [555111, "555111", -3, "bad"],
+      extras: JSON.stringify({
+        mention: '<band:refer user_no="555111">Leader</band:refer> <band:refer user_no="666222">Co</band:refer>',
+      }),
+    },
+  });
+  const decoded = protocol.decode(frame, silentLogger);
+  assert.equal(decoded.type, "chat");
+  assert.deepEqual(decoded.mentionUserNos, [555111, 666222]);
+});
+
+test("!setadmin @user previews, requires same-runner !confirm, grants live admin access, and enforces security guards", async () => {
+  const clock = { now: 1000000 };
+  const h = makeHarness(clock);
+
+  // Non-admin is refused
+  const denied = await h.send("!setadmin @NewLeader", 42, "C-main", { mentionUserNos: [777001] });
+  assert.equal(denied, "Unavailable");
+  assert.equal(h.permissions.isAdmin(777001), false);
+  assert.equal(h.addedAdmins.length, 0);
+
+  // Multiple mentions rejected
+  const multi = await h.send("!setadmin @A @B", 99, "C-main", { mentionUserNos: [777001, 777002] });
+  assert.match(multi, /only one user/i);
+
+  // Bot self and existing admin rejected
+  const selfBot = await h.send("!setadmin @Bot", 99, "C-main", { mentionUserNos: [1] });
+  assert.match(selfBot, /bot account/i);
+  const already = await h.send("!setadmin @Admin2", 99, "C-main", { mentionUserNos: [100] });
+  assert.match(already, /already an admin/i);
+
+  // Valid mention opens preview; different admin cannot confirm it
+  const preview = await h.send("!setadmin @NewLeader", 99, "C-main", { mentionUserNos: [777001] });
+  assert.match(preview, /BAND User ID: 777001/);
+  assert.match(preview, /!confirm/);
+
+  const wrongRunner = await h.send("!confirm", 100, "C-main");
+  assert.match(wrongRunner, /Nothing to confirm/i);
+  assert.equal(h.permissions.isAdmin(777001), false);
+
+  // Original runner confirms -> saved to DB and live immediately
+  const confirmed = await h.send("!confirm", 99, "C-main");
+  assert.match(confirmed, /Added admin: 777001/);
+  assert.deepEqual(h.addedAdmins, [{ targetUserNo: 777001, adminUserNo: 99 }]);
+  assert.equal(h.permissions.isAdmin(777001), true);
+
+  // Newly added admin can immediately run !admin
+  const newAdminList = await h.send("!admin", 777001, "C-main");
+  assert.match(newAdminList, /!setadmin/);
+
+  // Direct numeric ID fallback + !cancel + TTL expiry
+  const numericPreview = await h.send("!setadmin 888002", 99, "C-main");
+  assert.match(numericPreview, /BAND User ID: 888002/);
+  assert.equal(await h.send("!cancel", 99, "C-main"), "Cancelled.");
+  assert.equal(h.permissions.isAdmin(888002), false);
+
+  await h.send("!setadmin 888002", 99, "C-main");
+  clock.now += WIZARD_TTL_MS + 1000;
+  assert.match(await h.send("!confirm", 99, "C-main"), /Nothing to confirm/i);
+  assert.equal(h.permissions.isAdmin(888002), false);
+
+  // Static env admins survive dynamic admin list replacement
+  h.permissions.loadDynamicAdmins([], { replace: true });
+  assert.equal(h.permissions.isAdmin(99), true);
+  assert.equal(h.permissions.isAdmin(777001), false);
 });

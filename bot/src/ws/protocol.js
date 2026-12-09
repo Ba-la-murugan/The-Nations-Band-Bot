@@ -133,6 +133,28 @@ function decode(raw, log = getLogger()) {
       }
     }
 
+    const mentionSet = new Set();
+    if (Array.isArray(bdy.mentionUserNoList)) {
+      for (const rawId of bdy.mentionUserNoList) {
+        if (mentionSet.size >= 20) break;
+        const isDigits =
+          typeof rawId === "number" || (typeof rawId === "string" && DIGITS_RE.test(rawId));
+        const parsedId = isDigits ? Number(rawId) : NaN;
+        if (Number.isSafeInteger(parsedId) && parsedId > 0) {
+          mentionSet.add(parsedId);
+        }
+      }
+    }
+    if (typeof mentionMarkup === "string" && mentionMarkup.length > 0 && mentionMarkup.length <= 4096) {
+      for (const m of mentionMarkup.matchAll(/(?:user_no|uno)\s*=\s*"?(\d{1,15})"?/gi)) {
+        if (mentionSet.size >= 20) break;
+        const parsedId = Number(m[1]);
+        if (Number.isSafeInteger(parsedId) && parsedId > 0) {
+          mentionSet.add(parsedId);
+        }
+      }
+    }
+
     return {
       type: "chat",
       channelId,
@@ -140,6 +162,7 @@ function decode(raw, log = getLogger()) {
       userNo,
       msgTid: bdy.msgTid,
       mentionMarkup,
+      mentionUserNos: Array.from(mentionSet),
     };
   }
 

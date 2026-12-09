@@ -11,6 +11,7 @@ const MAX_TEXT_LENGTH = 2000;
 const CUSTOM_NAME_RE = /^[a-z0-9_]{1,32}$/;
 const NON_LINEBREAK_CONTROL_RE = /[\u0000-\u0009\u000b-\u001f\u007f]/;
 const NUMBER_CMD_RE = /^[!;](\d+)$/;
+const USER_NO_RE = /^\d{1,15}$/;
 const EDITABLE_BUILTIN_NAMES = Object.freeze(["help", "cwl", "cwlrules", "clans", "bonus", "fwa"]);
 
 function normalizeCommandName(raw) {
@@ -43,7 +44,15 @@ function validateReplyText(raw) {
   return { ok: true, value: normalized };
 }
 
-function createCommandWizard({ store, texts, reservedNames = new Set(), logger, now = Date.now }) {
+function createCommandWizard({
+  store,
+  texts,
+  permissions = null,
+  botUserNo = null,
+  reservedNames = new Set(),
+  logger,
+  now = Date.now,
+}) {
   const log = logger || require("./logger");
   const sessions = new Map(); // `${channelId}:${userNo}` -> session
 
@@ -251,10 +260,54 @@ function createCommandWizard({ store, texts, reservedNames = new Set(), logger, 
     return formatPreview("edit !" + session.name, session.name, textCheck.value);
   }
 
+  async function handleSetAdmin({ channelId, userNo, argsText, mentionUserNos }) {
+    const mentions = Array.isArray(mentionUserNos)
+      ? mentionUserNos.filter((n) => typeof n === "number" && Number.isSafeInteger(n) && n > 0)
+      : [];
+
+    let targetUserNo = null;
+    if (mentions.length > 1) {
+      return "Please mention only one user at a time.\nUsage: !setadmin @user (or !setadmin <user_no>)";
+    }
+    if (mentions.length === 1) {
+      targetUserNo = mentions[0];
+    } else {
+      const trimmed = typeof argsText === "string" ? argsText.trim() : "";
+      if (USER_NO_RE.test(trimmed)) {
+        const parsed = Number(trimmed);
+        if (Number.isSafeInteger(parsed) && parsed > 0) {
+          targetUserNo = parsed;
+        }
+      }
+    }
+
+    if (targetUserNo === null) {
+      return "Usage: !setadmin @user (or !setadmin <user_no>)\nMention one user in chat so the bot can read their BAND user ID.";
+    }
+    if (botUserNo && targetUserNo === botUserNo) {
+      return "Cannot add the bot account itself as an admin.";
+    }
+    if (permissions && typeof permissions.isAdmin === "function" && permissions.isAdmin(targetUserNo)) {
+      return `User ${targetUserNo} is already an admin.`;
+    }
+
+    setSession(channelId, userNo, {
+      step: "confirm",
+      kind: "add_admin",
+      targetUserNo,
+    });
+    return [
+      "Preview (add admin):",
+      `BAND User ID: ${targetUserNo}`,
+      "",
+      "Reply !confirm to grant admin access or !cancel to abort (expires in 5 min).",
+    ].join("\n");
+  }
+
   async function handleConfirm({ channelId, userNo }) {
     const session = getSession(channelId, userNo);
     if (!session || session.step !== "confirm") {
-      return "Nothing to confirm. Start with !newcmd or !editcmd.";
+      return "Nothing to confirm. Start with !newcmd, !editcmd, or !setadmin.";
     }
     if (!store || !store.isConfigured()) {
       clearSession(channelId, userNo);
@@ -262,6 +315,15 @@ function createCommandWizard({ store, texts, reservedNames = new Set(), logger, 
     }
 
     try {
+      if (session.kind === "add_admin") {
+        await store.addAdmin(session.targetUserNo, userNo, now());
+        if (permissions && typeof permissions.addDynamicAdmin === "function") {
+          permissions.addDynamicAdmin(session.targetUserNo);
+        }
+        clearSession(channelId, userNo);
+        log.info(`Admin ${userNo} added admin ${session.targetUserNo}.`);
+        return `Added admin: ${session.targetUserNo}. They can now use !admin commands.`;
+      }
       if (session.kind === "new_command" || session.kind === "edit_custom_text") {
         if (!isValidCustomCommandEntry(session.name, session.value)) {
           clearSession(channelId, userNo);
@@ -326,6 +388,7 @@ function createCommandWizard({ store, texts, reservedNames = new Set(), logger, 
   return {
     handleNewCmd,
     handleEditCmd,
+    handleSetAdmin,
     handleSet,
     handleConfirm,
     handleCancel,

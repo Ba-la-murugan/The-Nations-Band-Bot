@@ -345,7 +345,7 @@ test(
         );
 
         // Negative authz: forbidden reads on private bot tables
-        for (const tbl of ["clans", "clan_state", "changes", "schema_migrations", "band_session"]) {
+        for (const tbl of ["clans", "clan_state", "changes", "schema_migrations", "band_session", "admins"]) {
           await assert.rejects(() => sitePool.query(`SELECT 1 FROM bot.${tbl} LIMIT 1`), /permission denied/i);
         }
       } finally {
