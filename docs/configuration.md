@@ -14,13 +14,13 @@ See `bot/.env.example` for a safe placeholder template.
 |---|---|---|---|---|
 | `BAND_TRANSPORT` | No | `puppeteer` or `ws` (the WebSocket-only fallback) | `puppeteer` | No |
 | `BOT_USER_NO` | Yes | Positive safe integer (`^\d+$`, `> 0`) | — | No |
-| `CHANNEL_IDS` | Yes | Comma-separated list of `C-<alphanumeric>` IDs; duplicates are deduplicated | — | No |
+| `CHANNEL_IDS` | Yes in `ws` mode | `*` (or empty in `puppeteer` mode) to listen to all chats the bot belongs to, or comma-separated `C-<alphanumeric>` IDs | `*` (puppeteer) | No |
 | `BROWSER_URL` | Yes in `puppeteer` mode | `http://` or `https://` URL with no embedded credentials (local Docker: `http://browser:9222`) | `""` | No |
 | `SESSION_ENCRYPTION_KEY` | Yes in `puppeteer` mode | At least `16` characters, no control characters | `""` | Yes |
 | `AUTH_TOKEN` | Yes in `ws` mode | Non-empty string, no control characters (`\u0000–\u001f`, `\u007f`) | `""` | Yes |
 | `WS_URL` | In `ws` mode | Empty, or a valid `wss://` URL with no spaces or control characters. When empty, the HTTP server runs and WebSocket connections are skipped with a warning | `""` | No |
-| `ADMIN_USER_NOS` | No | Comma-separated positive safe integers; empty means no admins | `[]` (no admins) | No |
-| `ALERT_CHANNEL_ID` | No | Empty, or one `C-<alphanumeric>` ID that **must also appear in `CHANNEL_IDS`** | `""` | No |
+| `ADMIN_USER_NOS` | No | Comma-separated positive safe integers (permanent root admins; dynamic admins in `bot.admins` layer on top) | `[]` | No |
+| `ALERT_CHANNEL_ID` | No | Empty, or one `C-<alphanumeric>` ID (allowed alongside `CHANNEL_IDS=*`, or must appear in `CHANNEL_IDS`) | `""` | No |
 | `PORT` | No | Integer from `1` to `65535` (the container sets `8080`) | `3000` | No |
 | `LOG_LEVEL` | No | Case-insensitive: `DEBUG`, `INFO`, `WARN`, or `ERROR` | `INFO` | No |
 | `COC_API_TOKEN` | For CWL/game data | Non-empty string with no control characters | `""` | Yes |
@@ -64,7 +64,7 @@ These values are intentionally not configurable via environment variables:
 `bot/src/config.js` validates `bot/content/commands.json` at every boot:
 
 1. Root must be a JSON object containing `responses`, `baseLinks`, and `leagueSpots`.
-2. **`responses`** must include non-empty strings or non-empty string arrays for all 6 text commands (`help`, `cwl`, `clans`, `guide`, `bonus`, `fwa`) and non-empty strings for all 5 templates (`linksHeader`, `thSingleFormat`, `thListFormat`, `invalidTh`, `unknownCommand`). An optional `unavailableCommand` string is also supported (falling back to `"Unavailable command. Use !help for list of commands."`).
+2. **`responses`** must include non-empty strings or non-empty string arrays for all 6 text commands (`help`, `cwl`, `cwlrules`, `clans`, `bonus`, `fwa`) and non-empty strings for all 5 templates (`linksHeader`, `thSingleFormat`, `thListFormat`, `invalidTh`, `unknownCommand`). An optional `unavailableCommand` string is also supported (falling back to `"Unavailable command. Use !help for list of commands."`).
 3. **`baseLinks`** keys must be whole-number Town Hall levels from `8` to `30`, and every URL must:
    - start with `https://link.clashofclans.com/` and include a non-empty path or query
    - contain no whitespace or control characters
@@ -77,17 +77,23 @@ These values are intentionally not configurable via environment variables:
 
 The bot owns schema `bot` inside the shared `nations` database. Migrations are **add-only**: never edit an applied file, add the next numbered file in `bot/migrations/` instead. Applied filenames are recorded in `bot.schema_migrations`, and a rejected migration stops the process and names the file.
 
-| Table | Holds |
-|---|---|
-| `bot.clans` | CWL clan list: tag, name, who added it, when |
-| `bot.clan_state` | Per clan per CWL month: monthly lock, one-time full alert, admin started/not-started mark |
-| `bot.texts` | Saved text and base-link overrides from `!settext` / `!setlink` |
-| `bot.settings` | Single-value settings such as the Master 1 Town Hall level |
-| `bot.changes` | Admin audit trail (who, when, what kind, which target — never message bodies) |
-| `bot.band_session` | One row: AES-256-GCM ciphertext of the BAND cookies + `localStorage` |
-| `bot.schema_migrations` | Applied migration filenames |
+| Table | Holds | Website (`nations_site`) access |
+|---|---|---|
+| `bot.clans` | CWL clan list: tag, name, who added it, when | None (revoked) |
+| `bot.clan_state` | Per clan per CWL month: monthly lock, one-time full alert, admin mark | None (revoked) |
+| `bot.board` | Live CWL board snapshot written by the 2-minute watcher | `SELECT` only |
+| `bot.texts` | Saved text and base-link overrides | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `bot.text_defaults` | Default texts/links synced from `commands.json` on startup | `SELECT` only |
+| `bot.command_names` | Built-in command list synced on startup | `SELECT` only |
+| `bot.commands` | Custom text commands (`!newcmd` / website) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `bot.clan_spot_overrides` | Manual per-clan CWL spot capacities (`1`–`50`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `bot.settings` | Single-value settings (`master1_th`, `site_contract`, `board_checked_at`) | `SELECT` only |
+| `bot.admins` | Dynamic admins added via `!setadmin` | None (revoked) |
+| `bot.changes` | Admin audit log (who, when, action kind, target — never message bodies) | None (revoked) |
+| `bot.band_session` | One row: AES-256-GCM ciphertext of BAND cookies + `localStorage` | None (revoked) |
+| `bot.schema_migrations` | Applied migration filenames | None (revoked) |
 
-`bot/db/site-user.sql` gives the Nations Website role exactly what it needs: `USAGE` on schema `bot`, `SELECT` on `settings` and `texts`, writes only on `texts`, and explicit revokes for everything else (including `band_session`) plus no `CREATE`. That boundary is verified by a negative authorization test in `bot/test/store.test.js`.
+`bot/db/site-user.sql` owns all grants for `nations_site` (migrations never contain `GRANT`). Negative authorization tests in `bot/test/store.test.js`, `bot/test/session-authz.test.js`, and `bot/test/site-contract.test.js` verify this boundary against real Postgres 17.
 
 ---
 

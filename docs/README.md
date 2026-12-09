@@ -15,7 +15,7 @@ Welcome to the Nations BAND Bot documentation. This guide explains what the bot 
 | Connects to configured BAND chats through a shared headless browser, with a WebSocket-only fallback | Provide a public website, admin panel, or public bot URL |
 | Answers public commands (`!ping`, `!help`, `!cwlclans`, `!links`, `!th15`, etc.) | Reply to non-command chatter, bare `!`, `;)` emoticons, or `! help` with a space |
 | Tracks CWL clan open spots and states every 2 minutes with one-time full alerts | Open/close clans, start CWL, or accept untagged arbitrary URLs |
-| Gates admin commands (`!admin`, `!status`, `!addclan`, `!cwlth`, `!settext`, `!setlink`, `!checkweight`) by BAND user number | Trust display names or client-supplied roles for admin access |
+| Gates admin commands (`!admin`, `!status`, `!addclan`, `!removeclan`, `!cwlth`, `!newcmd`, `!editcmd`, `!setadmin`, `!checkweight`) by BAND user number | Trust display names or client-supplied roles for admin access |
 | Serves plain-text `/live` and `/health` endpoints on an internal port only | Expose tokens, chat IDs, user numbers, cookies, or clan data on HTTP endpoints |
 | Stores clans, states, texts, and the encrypted browser session in Postgres | Store chat transcripts, member names, member tags, or war weight lists |
 | Pings Healthchecks.io while BAND and Postgres look healthy | Run its own alerting system (Healthchecks.io notifies Discord) |
@@ -61,6 +61,6 @@ flowchart LR
 | [Commands](commands.md) | Command syntax, ignored inputs, cooldowns, every public and admin command, and exact reply examples |
 | [Configuration & HTTP endpoints](configuration.md) | Every environment variable, validation rules, `commands.json` schema, database tables and grants, and `/live` + `/health` behavior |
 | [Setup & deployment](setup-and-deployment.md) | Local Docker stack, capturing the BAND session, the shared browser container, GHCR and Dokploy releases, and Healthchecks.io alerts |
-| [Testing & CI](testing.md) | The `node --test` suite, the Postgres test database, the GitHub Actions jobs, and live chat verification |
+| [Testing, CI & Git hooks](testing.md) | The `node --test` suite, the isolated Postgres test database, GitHub Actions CI/CD, and `.githooks/pre-commit` |
 | [Troubleshooting](troubleshooting.md) | Startup, database, migration, browser transport, session, heartbeat, and game-data errors with causes and fixes |
 | [Security policy](../SECURITY.md) | Threat model, trust boundaries, security invariants, and key rotation steps |
