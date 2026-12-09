@@ -19,7 +19,7 @@ const COMMAND_SPECS = [
   { name: "status", aliases: [], access: "admin", description: "Show bot health and connections" },
   { name: "addclan", aliases: [], access: "admin", description: "Add CWL clans to the list" },
   { name: "removeclan", aliases: [], access: "admin", description: "Remove CWL clans from the list" },
-  { name: "cwlth", aliases: [], access: "admin", description: "Set Master 1 & Unranked min Town Hall level" },
+  { name: "cwlth", aliases: [], access: "admin", description: "Set Unranked CWL min Town Hall level" },
   { name: "newcmd", aliases: [], access: "admin", description: "Create a new custom command (with preview)" },
   { name: "editcmd", aliases: [], access: "admin", description: "Edit an existing command interactively" },
   { name: "setadmin", aliases: [], access: "admin", description: "Grant admin access to a mentioned user (with !confirm)" },

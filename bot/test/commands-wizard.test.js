@@ -283,4 +283,14 @@ test("!setadmin @user previews, requires same-runner !confirm, grants live admin
   h.permissions.loadDynamicAdmins([], { replace: true });
   assert.equal(h.permissions.isAdmin(99), true);
   assert.equal(h.permissions.isAdmin(777001), false);
+
+  // DB outage during !setadmin !confirm must NOT grant in-memory admin rights
+  const { StoreUnavailableError } = require("../src/store");
+  h.store.addAdmin = async () => {
+    throw new StoreUnavailableError("DB offline");
+  };
+  await h.send("!setadmin @OutageUser", 99, "C-main", { mentionUserNos: [999003] });
+  const outageReply = await h.send("!confirm", 99, "C-main");
+  assert.match(outageReply, /database is not available/i);
+  assert.equal(h.permissions.isAdmin(999003), false);
 });

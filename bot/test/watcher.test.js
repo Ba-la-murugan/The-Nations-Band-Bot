@@ -807,3 +807,81 @@ test("watcher preserves last known master1Th on transient DB getSetting failure"
   assert.equal(stateRows.has("#2PYLQGRJ:2026-11"), true);
   assert.ok(warnings.some((w) => w.includes("master1_th")));
 });
+
+test("watcher preserves last known manual spot overrides on transient DB failure and avoids false locks", async () => {
+  let clock = Date.UTC(2026, 10, 5, 12, 0, 0);
+  let overridesDown = false;
+  const warnings = [];
+  const stateRows = new Map();
+  const boardWrites = [];
+
+  const logger = {
+    ...silentLogger(),
+    warn(...args) {
+      warnings.push(args.join(" "));
+    },
+  };
+
+  const watcher = createWatcher({
+    store: {
+      isConfigured: () => true,
+      async listClans() {
+        return [{ tag: "#2PYLQGRJ", name: "Seed Clan", addedBy: 1001, addedAt: 100 }];
+      },
+      async getSetting() {
+        return "18";
+      },
+      async getClanStatesForMonth(cwlMonth) {
+        return Array.from(stateRows.values()).filter((r) => r.cwlMonth === cwlMonth);
+      },
+      async listClanSpotOverrides() {
+        if (overridesDown) throw new Error("DB read timeout");
+        return { "#2PYLQGRJ": 25 };
+      },
+      async lockClan(tag, cwlMonth, nowMs) {
+        stateRows.set(`${tag}:${cwlMonth}`, {
+          tag,
+          cwlMonth,
+          lockedAt: nowMs,
+          fullAlertSentAt: null,
+          adminMark: null,
+        });
+      },
+      async replaceBoard(entries) {
+        boardWrites.push(entries);
+      },
+    },
+    clash: {
+      isConfigured: () => true,
+      async getClan(tag) {
+        return {
+          tag,
+          name: "Seed Clan",
+          type: "open",
+          description: "",
+          warLeague: "Unranked",
+          members: makeMembers(15, 18),
+        };
+      },
+      async getCwlGroup() {
+        return null;
+      },
+    },
+    logger,
+    now: () => clock,
+    leagueSpots: LEAGUE_SPOTS,
+  });
+
+  // Poll 1: learns manual 25-spot override -> 15/25 is NOT full (no lock).
+  await watcher.refreshOnce();
+  assert.equal(stateRows.size, 0);
+  assert.equal(boardWrites[0][0].spots, 25);
+
+  // Poll 2: listClanSpotOverrides throws -> preserves 25-spot override so 15/25 still does NOT falsely lock.
+  clock += 2 * 60 * 1000;
+  overridesDown = true;
+  await watcher.refreshOnce();
+  assert.equal(stateRows.size, 0);
+  assert.equal(boardWrites[1][0].spots, 25);
+  assert.ok(warnings.some((w) => w.includes("spot overrides")));
+});

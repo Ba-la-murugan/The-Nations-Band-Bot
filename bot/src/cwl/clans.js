@@ -388,7 +388,7 @@ function createClansHandler(deps = {}) {
 
     try {
       await store.setSetting("master1_th", String(level), userNo, nowFn(), "set_master1_th");
-      logger.info(`Admin ${userNo} set Master 1 Town Hall level to TH${level}.`);
+      logger.info(`Admin ${userNo} set Unranked CWL min Town Hall level to TH${level}.`);
     } catch (err) {
       if (err instanceof StoreUnavailableError) {
         return "Nothing was saved: database is not available right now.";
@@ -396,7 +396,7 @@ function createClansHandler(deps = {}) {
       throw err;
     }
 
-    return `Master 1 now counts only TH${level} accounts.`;
+    return `Unranked CWL clans now count only TH${level}+ accounts.`;
   }
 
   async function handleCwlClans() {

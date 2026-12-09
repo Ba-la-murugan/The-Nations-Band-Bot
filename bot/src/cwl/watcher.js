@@ -63,6 +63,7 @@ function createWatcher(deps = {}) {
   const nowFn = deps.now || Date.now;
   const leagueSpots = deps.leagueSpots || {};
   let lastKnownMaster1Th = DEFAULT_MASTER1_TH;
+  let lastKnownSpotOverrides = Object.create(null);
   const getMaster1Th =
     deps.getMaster1Th ||
     (async () => {
@@ -211,14 +212,20 @@ function createWatcher(deps = {}) {
             )
           : Promise.resolve({ ok: true, states: [] }),
         hasSpotOverrides
-          ? store.listClanSpotOverrides().catch((err) => {
-              logger.warn(
-                "Failed to load clan spot overrides; using league defaults:",
-                err && err.message ? err.message : String(err)
-              );
-              return Object.create(null);
-            })
-          : Promise.resolve(Object.create(null)),
+          ? store
+              .listClanSpotOverrides()
+              .then((loaded) => {
+                lastKnownSpotOverrides = loaded || Object.create(null);
+                return lastKnownSpotOverrides;
+              })
+              .catch((err) => {
+                logger.warn(
+                  "Failed to load clan spot overrides; preserving last known overrides:",
+                  err && err.message ? err.message : String(err)
+                );
+                return lastKnownSpotOverrides;
+              })
+          : Promise.resolve(lastKnownSpotOverrides),
       ]);
       if (!statesResult.ok) {
         // Skip refresh silently when DB is unreachable (SPECS S8).

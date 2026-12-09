@@ -348,6 +348,24 @@ test(
         for (const tbl of ["clans", "clan_state", "changes", "schema_migrations", "band_session", "admins"]) {
           await assert.rejects(() => sitePool.query(`SELECT 1 FROM bot.${tbl} LIMIT 1`), /permission denied/i);
         }
+
+        // Bot store round-trip on bot.admins: addAdmin, idempotent duplicate, listAdmins, audit log, CHECK constraint
+        await store.addAdmin(555001, 1001, Date.UTC(2026, 11, 9, 12, 0, 0));
+        await store.addAdmin(555001, 1001, Date.UTC(2026, 11, 9, 12, 1, 0));
+        const admins = await store.listAdmins();
+        assert.ok(admins.includes(555001));
+        const auditRows = await store.query(
+          "SELECT kind, target FROM bot.changes WHERE kind = 'add_admin' AND target = '555001'"
+        );
+        assert.ok(auditRows.length >= 1);
+        await assert.rejects(
+          () =>
+            lockClient.query(
+              "INSERT INTO bot.admins (user_no, added_by, added_at) VALUES (0, 1001, now())"
+            ),
+          /check constraint/i
+        );
+        await lockClient.query("DELETE FROM bot.admins WHERE user_no = 555001");
       } finally {
         await sitePool.end();
       }

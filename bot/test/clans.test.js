@@ -502,7 +502,7 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Unranked counting i
   // Valid !cwlth19 saves setting and switches Unranked counting immediately
   assert.equal(
     await sendCmd(1001, "!cwlth19", "ok1"),
-    "Master 1 now counts only TH19 accounts."
+    "Unranked CWL clans now count only TH19+ accounts."
   );
   assert.equal(store.settings.get("master1_th"), "19");
   assert.ok((await sendCmd(2002, "!cwlclans", "c1")).includes("2/15 filled, 13 spots open"));
@@ -514,7 +514,7 @@ test("!cwlth<level> and !cwlth <level> validate 8-30, update Unranked counting i
   // Space form ";cwlth 18" switches back cleanly; DB outage handled gracefully
   assert.equal(
     await sendCmd(1001, ";cwlth 18", "ok2"),
-    "Master 1 now counts only TH18 accounts."
+    "Unranked CWL clans now count only TH18+ accounts."
   );
   assert.equal(store.settings.get("master1_th"), "18");
 

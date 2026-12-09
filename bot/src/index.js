@@ -186,7 +186,7 @@ function createApp(deps = {}) {
       }
       const counts = await refreshContentFromStore();
       logger.info(
-        `Database ready (${counts.texts} saved text/link override(s), ${counts.commands} custom command(s) loaded).`
+        `Database ready (${counts.texts} saved text/link override(s), ${counts.commands} custom command(s), ${counts.admins} dynamic admin(s) loaded).`
       );
     } catch (err) {
       // A rejected migration must stop the bot and name the file (SPECS S13).
