@@ -12,7 +12,7 @@ const DEFAULT_TIMEOUT_MS = 10000;
 const MAX_SHEET_BYTES = 2 * 1024 * 1024;
 const MAX_MISSING_LINES = 30;
 const MAX_REDIRECTS = 5;
-const MASTER_LEAGUE_1 = "Master League I";
+const UNRANKED_LEAGUE = "Unranked";
 
 function extractTagFromCell(rawCell) {
   if (typeof rawCell !== "string") return null;
@@ -381,7 +381,7 @@ function createWeightChecker(deps = {}) {
       if (!cached || !cached.clan) continue;
       cachedCount += 1;
 
-      if (cached.clan.warLeague !== MASTER_LEAGUE_1) continue;
+      if (cached.clan.warLeague && cached.clan.warLeague !== UNRANKED_LEAGUE) continue;
 
       const counted = getCountedMembers(cached.clan, master1Th);
       for (const member of counted) {
@@ -402,7 +402,7 @@ function createWeightChecker(deps = {}) {
     logger.info(`Admin ${userNo} ran !checkweight: ${missing.length} missing player(s).`);
 
     if (missing.length === 0) {
-      return "Everyone in the Master 1 clans is on the list.";
+      return "Everyone in the Unranked CWL clans is on the list.";
     }
 
     const lines = ["Not on the war weight list:"];

@@ -54,9 +54,10 @@ function makeHarness({ adminUserNos = [1001], handlers = {}, hasSentMsgTid, cons
 test("bot/content/commands.json passes startup validation checks (S13)", () => {
   const data = loadCommandsFile();
   assert.doesNotThrow(() => validateCommandsConfig(data));
-  assert.equal(data.leagueSpots["Master League I"], 15);
+  assert.equal(data.leagueSpots["Master League I"], 30);
   assert.equal(data.leagueSpots["Master League II"], 30);
   assert.equal(data.leagueSpots["Master League III"], 30);
+  assert.equal(data.leagueSpots.Unranked, 15);
   assert.equal(data.leagueSpots.default, 30);
 });
 

@@ -18,7 +18,7 @@ function createFakeLogger() {
   };
 }
 
-function makeMaster1Clan(tag, members, warLeague = "Master League I") {
+function makeMaster1Clan(tag, members, warLeague = "Unranked") {
   return {
     clan: {
       tag,
@@ -84,7 +84,7 @@ test("!checkweight excludes leaders/fillers/other leagues, strips name newlines,
   }
 
   const cache = new Map([
-    ["#2P0L0002", makeMaster1Clan("#2P0L0002", m1Members, "Master League I")],
+    ["#2P0L0002", makeMaster1Clan("#2P0L0002", m1Members, "Unranked")],
     [
       "#2C0L0008",
       makeMaster1Clan(
@@ -135,7 +135,7 @@ test("!checkweight excludes leaders/fillers/other leagues, strips name newlines,
   currentCsv = ["Name,Tag", ...m1Members.map((m) => `${m.name},${m.tag}`)].join("\n");
   assert.equal(
     await checker.handleCheckWeight({ userNo: 1001 }),
-    "Everyone in the Master 1 clans is on the list."
+    "Everyone in the Unranked CWL clans is on the list."
   );
 
   // Changing Master 1 TH to 19 ignores TH18s and catches counted TH19 members.
