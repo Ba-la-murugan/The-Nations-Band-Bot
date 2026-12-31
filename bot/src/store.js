@@ -280,6 +280,9 @@ function createStore(deps = {}) {
       throw wrapError(err);
     }
     try {
+      // Serialize the whole bootstrap (schema/table creation included), not just
+      // each migration: concurrent first-boots race on the prelude statements.
+      await client.query("SELECT pg_advisory_lock(4928173)");
       await client.query(ENSURE_SCHEMA_SQL);
       await client.query(SCHEMA_MIGRATIONS_SQL);
       const applied = await client.query("SELECT filename FROM bot.schema_migrations");
@@ -325,6 +328,7 @@ function createStore(deps = {}) {
       if (err instanceof MigrationError) throw err;
       throw wrapError(err);
     } finally {
+      await client.query("SELECT pg_advisory_unlock(4928173)").catch(() => {});
       client.release();
     }
   }
