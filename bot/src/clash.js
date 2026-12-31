@@ -4,7 +4,7 @@
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const CLAN_TAG_RE = /^#[0289PYLQGRJCUV]{3,12}$/;
-const SEASON_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const SEASON_RE = /^(\d{4}-(0[1-9]|1[0-2]))(?:-\d{2})?$/;
 const CONTROL_CHARS_RE = /[\r\n\u0000-\u001f\u007f]/g;
 
 class ClashApiError extends Error {
@@ -118,14 +118,16 @@ function parseCwlGroupPayload(data) {
   if (state === "notInWar") {
     return null;
   }
-  if (typeof data.season !== "string" || !SEASON_RE.test(data.season.trim())) {
+  const seasonMatch =
+    typeof data.season === "string" ? SEASON_RE.exec(data.season.trim()) : null;
+  if (!seasonMatch) {
     throw new ClashApiError("Game data returned an invalid CWL group season.", {
       reason: "invalid_shape",
     });
   }
   return {
     state,
-    season: data.season.trim(),
+    season: seasonMatch[1],
   };
 }
 

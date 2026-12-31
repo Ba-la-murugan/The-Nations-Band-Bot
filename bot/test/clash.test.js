@@ -69,7 +69,7 @@ test("clash client fetches clan and CWL group with fixed proxy URL, Bearer key, 
           async json() {
             return {
               state: "inWar",
-              season: "2026-12",
+              season: "2026-12-01",
               clans: [{ tag: "#2PYLQGRJ" }],
               rounds: [],
             };
