@@ -355,9 +355,10 @@ test("!cwlstarted and !cwlnotstarted validate targets, update state immediately,
   const cwlReply = await handler.handleCwlClans();
   const lines = cwlReply.split("\n");
   assert.equal(lines[1], "1. Clan M1 (Master 1): CWL started. Join only for your attacks.");
-  assert.equal(lines[2], "2. Clan M2 (Master 2): Open, 0/30 filled, 30 spots open");
-  assert.equal(lines[3], "https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ");
-  assert.equal(lines[4], "3. Clan NoCache: CWL started. Join only for your attacks.");
+  assert.equal(lines[2], "");
+  assert.equal(lines[3], "2. Clan M2 (Master 2): Open, 0/30 filled, 30 spots open");
+  assert.equal(lines[4], "https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ");
+  assert.equal(lines[6], "3. Clan NoCache: CWL started. Join only for your attacks.");
 
   // Newer mark replaces older mark (flip Clan M1 from started -> not started)
   await handler.handleCwlNotStarted({ argsText: "1", userNo: 1001 });
