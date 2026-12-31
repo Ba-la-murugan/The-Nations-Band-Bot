@@ -345,6 +345,7 @@ function createWatcher(deps = {}) {
             state: evaluatedState,
             cwlMonth,
             sortOrder: i,
+            badgeUrl: clanData.badgeUrl || null,
           });
         }
       }

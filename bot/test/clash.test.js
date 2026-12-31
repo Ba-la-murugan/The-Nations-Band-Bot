@@ -22,6 +22,7 @@ function sampleClanPayload(overrides = {}) {
     type: "open",
     description: "FWA & CWL\r\nstarted",
     warLeague: { id: 48000016, name: "Master League I" },
+    badgeUrls: { small: "https://api-assets.clashofclans.com/badges/64/test-alpha.png" },
     clanLevel: 25,
     extraUntrustedField: "should-not-be-returned",
     memberList: [
@@ -94,6 +95,7 @@ test("clash client fetches clan and CWL group with fixed proxy URL, Bearer key, 
     type: "open",
     description: "FWA & CWL  started",
     warLeague: "Master League I",
+    badgeUrl: "https://api-assets.clashofclans.com/badges/64/test-alpha.png",
     members: [
       { tag: "#9UVCJ890", name: "LeaderOne", role: "leader", townHallLevel: 18 },
       { tag: "#8PQLY029", name: "Member Two", role: "member", townHallLevel: 18 },

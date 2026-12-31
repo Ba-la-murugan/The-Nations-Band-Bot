@@ -24,6 +24,22 @@ function sanitizeText(value, maxLen) {
   return value.replace(CONTROL_CHARS_RE, " ").trim().slice(0, maxLen);
 }
 
+function parseBadgeUrl(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 500 || /\s/.test(value)) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (url.hostname !== "api-assets.clashofclans.com" && !url.hostname.endsWith(".clashofclans.com")) {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 function normalizeTag(rawTag) {
   if (typeof rawTag !== "string") return null;
   let tag = rawTag.trim().toUpperCase().replace(/O/g, "0");
@@ -99,6 +115,7 @@ function parseClanPayload(data) {
     type: data.type.trim(),
     description: typeof data.description === "string" ? sanitizeText(data.description, 1024) : "",
     warLeague: sanitizeText(data.warLeague.name, 64),
+    badgeUrl: isPlainObject(data.badgeUrls) ? parseBadgeUrl(data.badgeUrls.small) : null,
     members,
   };
 }

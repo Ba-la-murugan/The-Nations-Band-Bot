@@ -651,12 +651,29 @@ function createStore(deps = {}) {
       const filled = Math.max(0, Math.trunc(Number(entry.filled) || 0));
       const spots = Math.max(0, Math.trunc(Number(entry.spots) || 0));
       const sortOrder = Number.isInteger(entry.sortOrder) ? entry.sortOrder : i;
+      let badgeUrl = null;
+      if (typeof entry.badgeUrl === "string" && entry.badgeUrl.length <= 500 && !/\s/.test(entry.badgeUrl)) {
+        try {
+          const parsed = new URL(entry.badgeUrl);
+          if (
+            parsed.protocol === "https:" &&
+            !parsed.username &&
+            !parsed.password &&
+            (parsed.hostname === "api-assets.clashofclans.com" ||
+              parsed.hostname.endsWith(".clashofclans.com"))
+          ) {
+            badgeUrl = parsed.toString();
+          }
+        } catch {
+          badgeUrl = null;
+        }
+      }
       statements.push({
         sql: [
-          "INSERT INTO bot.board (tag, name, league, filled, spots, state, cwl_month, sort_order, checked_at)",
-          "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+          "INSERT INTO bot.board (tag, name, league, filled, spots, state, cwl_month, sort_order, checked_at, badge_url)",
+          "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         ].join(" "),
-        params: [entry.tag, name, league, filled, spots, state, entry.cwlMonth, sortOrder, dbTime],
+        params: [entry.tag, name, league, filled, spots, state, entry.cwlMonth, sortOrder, dbTime, badgeUrl],
       });
     }
 
