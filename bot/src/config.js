@@ -5,7 +5,7 @@ const net = require("node:net");
 const path = require("node:path");
 const { validateClashLink } = require("./texts");
 
-const CHANNEL_ID_RE = /^C-[A-Za-z0-9]+$/;
+const CHANNEL_ID_RE = /^C-?[A-Za-z0-9]+$/;
 const DIGITS_RE = /^\d+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const VALID_LOG_LEVELS = new Set(["DEBUG", "INFO", "WARN", "ERROR"]);
@@ -66,7 +66,7 @@ function parseChannelIds(raw, transport = "puppeteer") {
   const result = [];
   for (const item of items) {
     if (!CHANNEL_ID_RE.test(item)) {
-      throw new Error("Invalid CHANNEL_IDS: each ID must match C-<alphanumeric>.");
+      throw new Error("Invalid CHANNEL_IDS: each ID must match C[-]<alphanumeric>.");
     }
     if (!seen.has(item)) {
       seen.add(item);

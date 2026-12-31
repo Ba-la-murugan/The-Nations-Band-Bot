@@ -269,8 +269,8 @@ test("validateEnv defaults CHANNEL_IDS to all chats (*) in puppeteer mode and al
   assert.deepEqual(cfgEmpty.CHANNEL_IDS, ["*"]);
   assert.equal(cfgEmpty.ALERT_CHANNEL_ID, "C-alert2");
 
-  const cfgSelected = validateEnv(browserEnv({ CHANNEL_IDS: "C-x3qr, C-xgRF" }));
-  assert.deepEqual(cfgSelected.CHANNEL_IDS, ["C-x3qr", "C-xgRF"]);
+  const cfgSelected = validateEnv(browserEnv({ CHANNEL_IDS: "C-x3qr, C-xgRF, Cab1234" }));
+  assert.deepEqual(cfgSelected.CHANNEL_IDS, ["C-x3qr", "C-xgRF", "Cab1234"]);
 
   assert.throws(
     () => validateEnv(validPhase1Env({ CHANNEL_IDS: "" })),

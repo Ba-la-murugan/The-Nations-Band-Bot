@@ -15,8 +15,8 @@ const BAND_SCOPED_CHAT_URL_TEMPLATE = "https://www.band.us/band/{bandId}/chat/{c
 const LOGIN_URL_RE = /\/(sign-?in|login|auth|about\/global\/intro)(\/|\?|$)/i;
 const BAND_ID_HREF_RE = /\/band\/(\d+)(?:\/|$|\?)/;
 const BAND_NO_JSON_RE = /"band_no"\s*:\s*"?(\d{4,15})"?/g;
-const DISCOVERED_CHANNEL_ID_RE = /(?:(?:"(?:channel_id|chat_id|channelId|ct)"\s*:\s*")|\/chat\/|")(C-[A-Za-z0-9_-]{2,64})"?/g;
-const SAFE_CHANNEL_ID_RE = /^C-[A-Za-z0-9_-]{2,64}$/;
+const DISCOVERED_CHANNEL_ID_RE = /(?:(?:"(?:channel_id|chat_id|channelId|ct)"\s*:\s*")|\/chat\/|")(C-?[A-Za-z0-9_-]{2,64})"?/g;
+const SAFE_CHANNEL_ID_RE = /^C-?[A-Za-z0-9_-]{2,64}$/;
 const ALLOWED_STATIC_ASSET_HOSTS = new Set(["ssl.pstatic.net"]);
 const BLOCKED_RESOURCE_TYPES = new Set(["font", "media"]);
 const MAX_COOLDOWN_ENTRIES = 500;
@@ -431,7 +431,7 @@ function createPuppeteerClient(deps = {}) {
             .catch(() => []);
           if (Array.isArray(domHrefs)) {
             for (const href of domHrefs) {
-              const m = /\/chat\/(C-[A-Za-z0-9_-]{2,64})/.exec(String(href));
+              const m = /\/chat\/(C-?[A-Za-z0-9_-]{2,64})/.exec(String(href));
               if (m && !channelBandIds.has(m[1])) {
                 channelBandIds.set(m[1], bandId);
                 if (!channelStates.has(m[1])) {
