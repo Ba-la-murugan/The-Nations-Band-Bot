@@ -258,11 +258,13 @@ test("!cwlclans orders by league, enforces link-only-for-Open, renders CWL game 
     "1. Very Long Clan Name With Injection That (Master 1): Open, 10/30 filled, 20 spots open"
   );
   assert.equal(lines[2], "https://link.clashofclans.com/en?action=OpenClanProfile&tag=2PYLQGRJ");
-  assert.equal(lines[3], "2. Clan Full (Master 1): Full");
-  assert.equal(lines[4], "3. Clan Closed (Master 2): Not open yet");
-  assert.equal(lines[5], "4. Clan Started (Master 2): CWL started. Join only for your attacks.");
-  assert.equal(lines[6], "5. Clan Finished (Master 3): CWL finished");
-  assert.equal(lines[7], "6. Clan Missing: no data right now");
+  assert.equal(lines[3], "");
+  assert.equal(lines[4], "2. Clan Full (Master 1): Full");
+  assert.equal(lines[5], "");
+  assert.equal(lines[6], "3. Clan Closed (Master 2): Not open yet");
+  assert.equal(lines[8], "4. Clan Started (Master 2): CWL started. Join only for your attacks.");
+  assert.equal(lines[10], "5. Clan Finished (Master 3): CWL finished");
+  assert.equal(lines[12], "6. Clan Missing: no data right now");
   assert.equal(freshReply.includes("Data from"), false);
   assert.equal(freshReply.includes("2UVCJ890"), false);
   assert.equal(freshReply.includes("9PYLQGRJ"), false);

@@ -454,6 +454,7 @@ function createClansHandler(deps = {}) {
     let oldestFetchedAt = 0;
 
     for (let i = 0; i < ordered.length; i++) {
+      if (i > 0) lines.push("");
       const listed = ordered[i];
       const cached = getCachedClan(listed.tag);
       const displayName =
@@ -504,7 +505,7 @@ function createClansHandler(deps = {}) {
     }
 
     if (oldestFetchedAt > 0 && nowFn() - oldestFetchedAt > FIVE_MINUTES_MS) {
-      lines.push(`Data from ${formatIst(oldestFetchedAt)}`);
+      lines.push("", `Data from ${formatIst(oldestFetchedAt)}`);
     }
 
     return lines.join("\n");
